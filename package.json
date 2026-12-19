@@ -23,7 +23,7 @@
     "verify": "npm test && npm run build && npm run check:bundle && npm run build:standalone && npm run test:e2e"
   },
   "dependencies": {
-    "@fontsource/pixelify-sans": "5.3.1",
+    "@fontsource/jersey-20": "5.3.1",
     "phaser": "3.90.0"
   },
   "devDependencies": {

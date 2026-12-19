@@ -1,0 +1,320 @@
+import * as Phaser from 'phaser';
+import { AudioEngine } from '../audio/AudioEngine.ts';
+import { buildingDef } from '../data/buildings.ts';
+import type { BuildingDef } from '../data/types.ts';
+import { AdManager } from '../platform/ads/AdManager.ts';
+import type { PlatformAdapter } from '../platform/PlatformAdapter.ts';
+import { SaveManager, type LoadResult } from '../platform/SaveManager.ts';
+import { DEFAULT_SETTINGS, type Settings } from '../platform/saveCodec.ts';
+import { CityScene, type Mode } from '../render/CityScene.ts';
+import { City, type CityEvent, type Result } from '../sim/City.ts';
+import { outputBonusAt } from '../sim/grid.ts';
+import { SimClock, type Speed } from '../sim/SimClock.ts';
+import { createState, type Building } from '../sim/state.ts';
+import { createDemoCity } from './demoCity.ts';
+
+/** What the interface has to react to. Implemented by the UI, injected so the game does not depend on it. */
+export interface GameView {
+  cityEvent(e: CityEvent): void;
+  cityChanged(): void;
+  modeChanged(): void;
+  buildingTapped(b: Building): void;
+  zoneTapped(id: number): void;
+  groundTapped(): void;
+  ghostMoved(): void;
+  roadPreview(tiles: { x: number; y: number }[], remove: boolean): void;
+  toast(text: string, tone?: 'info' | 'good' | 'bad', icon?: string): void;
+  saveStatus(status: 'saving' | 'saved' | 'failed'): void;
+  frame(): void;
+}
+
+const VISUAL_PACE: Record<Speed, number> = { 1: 1, 2: 1.6, 4: 2.4 };
+const AUTOSAVE_MS = 30_000;
+
+/** Connects simulation, rendering, sound, saving and interface. */
+export class Game {
+  readonly platform: PlatformAdapter;
+  readonly saves: SaveManager;
+  readonly audio: AudioEngine;
+  readonly ads: AdManager;
+  readonly clock: SimClock;
+  settings: Settings = { ...DEFAULT_SETTINGS };
+  city: City | null = null;
+  scene!: CityScene;
+  phaser!: Phaser.Game;
+  view!: GameView;
+  /** True while the main menu shows the showcase city. */
+  inMenu = true;
+  private demo: City | null = null;
+  private sinceSave = 0;
+  private bestSent = 0;
+  private asleep = false;
+  private unsubscribe: (() => void) | null = null;
+  private frameTimes: number[] = [];
+  private density = 1;
+  private lowPower = false;
+
+  constructor(platform: PlatformAdapter) {
+    this.platform = platform;
+    this.saves = new SaveManager(platform, () => ({ settings: this.settings, city: this.city?.state ?? null }));
+    this.saves.onStatus = (s) => this.view.saveStatus(s);
+    this.audio = new AudioEngine(platform.isAudioEnabled());
+    this.ads = new AdManager(() => this.city);
+    this.clock = new SimClock(() => this.city?.step());
+    this.clock.hold('menu');
+    platform.onAudioEnabledChange((on) => this.audio.setHostEnabled(on));
+    platform.onPause(() => this.sleep());
+    platform.onResume(() => this.wake());
+  }
+
+  // ---- Boot ---------------------------------------------------------------
+
+  /** Starts Phaser and resolves once every asset is loaded. */
+  startRenderer(parent: HTMLElement): Promise<void> {
+    return new Promise((resolve) => {
+      this.scene = new CityScene({
+        ready: () => resolve(),
+        frame: (ms) => this.frame(ms),
+        tapBuilding: (b) => this.view.buildingTapped(b),
+        tapZone: (id) => this.view.zoneTapped(id),
+        tapGround: () => this.view.groundTapped(),
+        ghost: () => this.view.ghostMoved(),
+        placeHere: () => { this.confirmPlacement(); },
+        roads: (tiles, remove) => this.applyRoads(tiles, remove),
+        roadPreview: (tiles, remove) => this.view.roadPreview(tiles, remove),
+        cancelTool: () => { if (this.scene.mode.kind !== 'view') this.setMode({ kind: 'view' }); },
+      });
+      this.phaser = new Phaser.Game({
+        type: Phaser.AUTO,
+        parent,
+        width: 320,
+        height: 240,
+        backgroundColor: '#8fc7dc',
+        pixelArt: true,
+        roundPixels: false,
+        powerPreference: 'high-performance',
+        banner: false,
+        disableContextMenu: true,
+        audio: { noAudio: true },
+        input: { keyboard: false, mouse: false, touch: false, gamepad: false },
+        scale: { mode: Phaser.Scale.NONE },
+        fps: { smoothStep: false },
+        scene: this.scene,
+      });
+      this.watchSize(parent);
+    });
+  }
+
+  private watchSize(parent: HTMLElement): void {
+    const fit = (): void => {
+      const w = parent.clientWidth;
+      const h = parent.clientHeight;
+      // The host may start with an empty viewport and size it later.
+      if (w < 1 || h < 1) return;
+      this.density = Math.min(this.lowPower ? 1 : 2, Math.max(1, window.devicePixelRatio || 1));
+      const first = this.scene.rig.density === 1 && this.phaser.scale.width === 320;
+      this.phaser.scale.setZoom(1 / this.density);
+      this.phaser.scale.resize(Math.round(w * this.density), Math.round(h * this.density));
+      this.scene.rig.resize(Math.round(w * this.density), Math.round(h * this.density), this.density);
+      if (first) this.scene.rig.frameStart();
+    };
+    new ResizeObserver(fit).observe(parent);
+    window.addEventListener('resize', fit);
+    this.refit = fit;
+    fit();
+  }
+  private refit: () => void = () => {};
+
+  applyLoad(result: LoadResult): void {
+    this.settings = { ...result.file.settings };
+    this.applySettings();
+    if (result.file.city) {
+      this.city = new City(result.file.city);
+      this.bestSent = 0;
+    }
+  }
+
+  applySettings(): void {
+    this.audio.setMusic(this.settings.music);
+    this.audio.setSound(this.settings.sound);
+    if (this.scene) this.scene.dayNight = this.settings.dayNight;
+  }
+
+  // ---- Menu and cities ------------------------------------------------------
+
+  showMenu(): void {
+    this.inMenu = true;
+    this.clock.hold('menu');
+    this.demo ??= createDemoCity();
+    this.listen(null);
+    this.scene.setCity(this.demo, true);
+    this.scene.rig.frameStart();
+    this.view.cityChanged();
+    void this.saves.flush();
+  }
+  newCity(name: string): void {
+    this.saves.allowOverwrite();
+    this.city = new City(createState(name, (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0));
+    this.bestSent = 0;
+    this.clock.speed = 1;
+    this.clock.paused = false;
+    this.enterCity();
+    this.saves.request();
+  }
+  enterCity(): void {
+    if (!this.city) return;
+    this.inMenu = false;
+    this.demo = null;
+    this.listen(this.city);
+    this.scene.setCity(this.city);
+    this.scene.rig.frameStart();
+    this.clock.release('menu');
+    this.view.cityChanged();
+    if (this.city.state.pendingEvent) this.view.cityEvent({ type: 'layout' });
+  }
+
+  private listen(city: City | null): void {
+    this.unsubscribe?.();
+    this.unsubscribe = city ? city.on((e) => this.onCityEvent(e)) : null;
+  }
+
+  private onCityEvent(e: CityEvent): void {
+    switch (e.type) {
+      case 'layout': this.scene.markLayout(); return;
+      case 'placed': this.audio.play('place'); this.scene.burst(e.building); this.scene.floatText(e.building, `-$${e.building.invested.toLocaleString('en-US')}`, '#ffd0a8'); break;
+      case 'completed': this.audio.play(e.upgrade ? 'upgrade' : 'complete'); this.scene.burst(e.building, 0xfff2b0); break;
+      case 'demolished': this.audio.play('demolish'); this.scene.burst(e.building, 0xb9a48c); break;
+      case 'research': this.audio.play('research'); break;
+      case 'stage': case 'finished': this.audio.play('stage'); break;
+      case 'mission': case 'achievement': case 'relief': this.audio.play('good'); break;
+      case 'event': this.audio.play('event'); break;
+      case 'zone': this.audio.play('coin'); break;
+      case 'finance': if (e.status !== 'stable') this.audio.play('error'); break;
+      case 'day': break;
+    }
+    this.view.cityEvent(e);
+    this.saves.request();
+    this.reportScore();
+  }
+
+  private reportScore(): void {
+    const best = this.city?.state.stats.peakPopulation ?? 0;
+    if (best <= this.bestSent) return;
+    this.bestSent = best;
+    this.platform.sendScore(best);
+  }
+
+  // ---- Frame and host signals ---------------------------------------------
+
+  private frame(ms: number): number {
+    // The interface is created once the fonts are in, a moment after the first frames.
+    if (!this.view) return 0;
+    this.watchPerformance(ms);
+    this.view.frame();
+    if (this.inMenu) return 1;
+    this.clock.advance(ms);
+    if (this.clock.running) {
+      this.sinceSave += ms;
+      if (this.sinceSave > AUTOSAVE_MS) { this.sinceSave = 0; this.saves.request(); this.reportScore(); }
+    }
+    return this.clock.running ? VISUAL_PACE[this.clock.speed] : 0;
+  }
+
+  /** Steps down resolution and effects once if the device cannot keep up. */
+  private watchPerformance(ms: number): void {
+    if (this.lowPower || ms > 400) return;
+    this.frameTimes.push(ms);
+    if (this.frameTimes.length < 240) return;
+    const average = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
+    this.frameTimes = [];
+    if (average < 26) return;
+    this.lowPower = true;
+    this.scene.quality = 0.5;
+    this.refit();
+  }
+
+  /** The host paused the game: stop the loop, drawing, input and sound, and save. */
+  private sleep(): void {
+    if (this.asleep) return;
+    this.asleep = true;
+    void this.saves.flush();
+    this.audio.suspend();
+    if (this.scene?.pointer) { this.scene.pointer.cancel(); this.scene.pointer.enabled = false; }
+    document.documentElement.inert = true;
+    this.phaser?.loop.sleep();
+  }
+  private wake(): void {
+    if (!this.asleep) return;
+    this.asleep = false;
+    document.documentElement.inert = false;
+    if (this.scene?.pointer) this.scene.pointer.enabled = true;
+    this.phaser?.loop.wake(true);
+    this.audio.resume();
+  }
+  get sleeping(): boolean { return this.asleep; }
+
+  // ---- Player actions -------------------------------------------------------
+
+  /** Reports a refused action. Returns whether it succeeded. */
+  attempt(r: Result): boolean {
+    if (r.ok) { this.saves.request(); return true; }
+    this.audio.play('error');
+    this.view.toast(r.reason, 'bad', 'warn');
+    return false;
+  }
+
+  setMode(mode: Mode): void {
+    this.scene.setMode(mode);
+    this.view.modeChanged();
+  }
+  startPlacing(def: BuildingDef): void {
+    const spot = this.scene.nearestSpot(def, 0);
+    this.setMode({ kind: 'place', def, rot: 0, shown: true, ...spot });
+    this.scene.refreshGhost();
+    this.view.ghostMoved();
+  }
+  rotateGhost(): void {
+    const m = this.scene.mode;
+    if (m.kind !== 'place') return;
+    m.rot = m.rot ? 0 : 1;
+    this.audio.play('click');
+    this.scene.refreshGhost();
+    this.view.ghostMoved();
+  }
+  /** Builds at the ghost. Stays in placement mode so rows of houses are quick to lay. */
+  confirmPlacement(): boolean {
+    const m = this.scene.mode;
+    const city = this.city;
+    if (m.kind !== 'place' || !city) return false;
+    if (!this.attempt(city.build(m.def.id, m.x, m.y, m.rot))) return false;
+    if (city.state.treasury < city.priceOf(m.def)) { this.setMode({ kind: 'view' }); return true; }
+    Object.assign(m, this.scene.nearestSpot(m.def, m.rot, { x: m.x, y: m.y }));
+    this.scene.refreshGhost();
+    this.view.ghostMoved();
+    return true;
+  }
+  private applyRoads(tiles: { x: number; y: number }[], remove: boolean): void {
+    const city = this.city;
+    if (!city) return;
+    if (remove) {
+      let n = 0;
+      let reason = '';
+      for (const t of tiles) { const r = city.removeRoad(t.x, t.y); if (r.ok) n++; else reason = r.reason; }
+      if (n) { this.audio.play('demolish'); this.saves.request(); } else this.attempt({ ok: false, reason });
+    } else {
+      const { laid, reason } = city.buildRoads(tiles);
+      if (laid) { this.audio.play('road'); this.saves.request(); }
+      if (reason && (!laid || reason === 'Not enough money.')) this.attempt({ ok: false, reason });
+    }
+    this.view.roadPreview([], remove);
+  }
+  setSpeed(speed: Speed | 0): void {
+    if (speed === 0) this.clock.paused = !this.clock.paused;
+    else { this.clock.paused = false; this.clock.speed = speed; }
+    this.audio.play('click');
+  }
+  landBonus(defId: string, x: number, y: number, rot: 0 | 1): number {
+    return outputBonusAt(buildingDef(defId), x, y, rot, new Set(this.city?.state.cleared));
+  }
+  nameOf(b: Building): string { return buildingDef(b.def).name; }
+}

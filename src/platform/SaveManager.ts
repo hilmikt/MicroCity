@@ -63,10 +63,11 @@ export class SaveManager {
         return { status: 'unavailable', file: blank };
       }
     }
-    if (text === null) { this.unlocked = true; return { status: 'empty', file: blank }; }
+    if (text === null) { this.unlocked = true; this.lastData = encodeSave(blank); return { status: 'empty', file: blank }; }
     try {
       const file = decodeSave(text);
       this.unlocked = true;
+      this.lastData = text;
       return { status: 'ok', file };
     } catch (e) {
       this.platform.logError(e);

@@ -18,6 +18,8 @@ export interface Strategy {
 
 const ROAD_ROWS = [11, 7, 15, 3, 19];
 const ROAD_COLS = [12, 6, 17, 0];
+/** Small services the late-game player may clear for something bigger and rebuild elsewhere. */
+const MOVABLE = ['clinic', 'sanitation_depot', 'school', 'city_park'];
 
 /** A simple but sensible automatic player used for balance and regression tests. */
 export class Bot {
@@ -29,6 +31,9 @@ export class Bot {
   /** Waiting to afford new land instead of spending on anything else. */
   private saving = false;
   private nextRedevelop = 0;
+  /** Rich enough to stop filling gaps and start rebuilding whole blocks. */
+  private mayor = false;
+  private nextRenewal = 0;
 
   constructor(strategy: Strategy, seed = 1) {
     this.strategy = strategy;
@@ -62,7 +67,56 @@ export class Bot {
     }
     const next = RESEARCH.filter((r) => c.canResearch(r).ok).sort((a, b) => a.cost - b.cost)[0];
     if (next) c.research(next.id);
-    for (let i = 0; i < 12; i++) if (!this.improve()) break;
+    if (s.stage === 4 && s.treasury > 1_000_000) this.mayor = true;
+    if (this.mayor) this.renewBlock();
+    else for (let i = 0; i < 12; i++) if (!this.improve()) break;
+  }
+
+  /** What a rich mayor does late in the game: clear a few small lots and build the biggest thing the city needs. */
+  private renewBlock(): void {
+    const c = this.city;
+    const { metrics: m, state: s } = c;
+    if (s.tick < this.nextRenewal) return;
+    this.nextRenewal = s.tick + TICKS_PER_HOUR * 6;
+    if (s.buildings.some((b) => b.status !== 'active')) return;
+    const growth = 4500;
+    const wanted: [boolean, string][] = [
+      [m.power.supply < m.power.demand + 400, 'solar_farm'],
+      [m.water.supply < m.water.demand + growth, 'water_plant'],
+      [m.food.production < (s.population + growth) * 0.5, 'large_farm'],
+      [m.services.health < 0.95, 'hospital'],
+      [m.services.education < 0.95, 'university'], [m.services.education < 0.95, 'school'],
+      [m.services.recreation < 0.9, 'stadium'], [m.services.recreation < 0.9, 'city_park'],
+      [m.services.sanitation < 0.8, 'sanitation_depot'],
+      [m.employment < 0.35, 'office_tower'],
+      [true, 'skyscraper'],
+    ];
+    for (const [short, id] of wanted) if (short && this.renewWith(id)) return;
+  }
+
+  private renewWith(need: string): boolean {
+    const c = this.city;
+    const { metrics: m, state: s } = c;
+    const def = buildingDef(need);
+    const better = s.buildings.find((b) => b.def === need && c.canUpgrade(b).ok);
+    if (better) return c.upgrade(better.id).ok;
+    if (s.treasury < c.priceOf(def) * 1.3) return true; // save up
+    if (this.place(def)) return true;
+    const small = new Set(['small_house', 'family_house', 'apartment', 'premium_apartment', 'grocery_store', 'general_store', 'restaurant', 'water_well', 'small_park', 'brick_factory', 'textile_factory', 'sawmill', 'small_farm', 'dairy_farm', ...MOVABLE]);
+    const lots: { x: number; y: number; ids: number[]; lost: number }[] = [];
+    const [w, h] = footprint(def, 0);
+    for (let y = 0; y + h <= MAP_SIZE; y++) for (let x = 0; x + w <= MAP_SIZE; x++) {
+      const hit = s.buildings.filter((b) => { const [bw, bh] = footprint(buildingDef(b.def), b.rot); return b.x < x + w && b.x + bw > x && b.y < y + h && b.y + bh > y; });
+      if (hit.length > 0 && hit.every((b) => small.has(b.def) && b.def !== need)) lots.push({ x, y, ids: hit.map((b) => b.id), lost: hit.reduce((n, b) => n + (m.reports.get(b.id)?.residents ?? 0) + buildingDef(b.def).cost / 1000 + (MOVABLE.includes(b.def) ? 500 : 0), 0) });
+    }
+    for (const lot of lots.sort((a, b) => a.lost - b.lost)) {
+      const trial = new City(structuredClone(s));
+      for (const id of lot.ids) trial.demolish(id);
+      if (!trial.canPlace(def, lot.x, lot.y, 0).ok) continue;
+      for (const id of lot.ids) c.demolish(id);
+      return c.build(need, lot.x, lot.y, 0).ok;
+    }
+    return false;
   }
 
   private improve(): boolean {
@@ -95,7 +149,7 @@ export class Bot {
       const shops = m.customers.capacity + pending((d) => d.customers) < m.customers.demand;
       if (shops && this.buyBest((d) => d.customers, reserve)) return true;
       if (this.buyBest((d) => d.industry, reserve)) return true;
-      if (shops) return false;
+      if (shops && s.stage < 4) return false;
     }
     return this.buyBest((d) => d.residents, reserve);
   }
