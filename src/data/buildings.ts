@@ -133,7 +133,7 @@ export const BUILDINGS: readonly BuildingDef[] = [
   def({
     id: 'water_well', name: 'Water Well', category: 'public', size: [1, 1], stage: 1,
     cost: 700, buildHours: 2, maintenance: 8, jobs: 1, water: 70,
-    description: 'Clean water for a small neighbourhood.',
+    description: 'Clean water for a small neighborhood.',
   }),
   def({
     id: 'water_plant', name: 'Water Plant', category: 'public', size: [2, 2], stage: 2,
@@ -158,7 +158,7 @@ export const BUILDINGS: readonly BuildingDef[] = [
   def({
     id: 'clinic', name: 'Clinic', category: 'public', size: [1, 1], stage: 2,
     cost: 4000, buildHours: 7, maintenance: 60, jobs: 8, powerUse: 6, waterUse: 8, health: 650, appeal: 0.04,
-    description: 'Everyday healthcare for the neighbourhood.',
+    description: 'Everyday healthcare for the neighborhood.',
   }),
   def({
     id: 'sanitation_depot', name: 'Sanitation Depot', category: 'public', size: [1, 1], stage: 2,
@@ -190,7 +190,7 @@ export const BUILDINGS: readonly BuildingDef[] = [
   def({
     id: 'small_park', name: 'Small Park', category: 'recreation', size: [1, 1], stage: 1, needsRoad: false,
     cost: 700, buildHours: 2, maintenance: 8, recreation: 90, appeal: 0.08,
-    description: 'Trees, a bench and happier neighbours.',
+    description: 'Trees, a bench and happier neighbors.',
   }),
   def({
     id: 'city_park', name: 'City Park', category: 'recreation', size: [2, 2], stage: 2, needsRoad: false,

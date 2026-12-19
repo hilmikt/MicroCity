@@ -91,6 +91,11 @@ const sheet = new Uint8ClampedArray(iw * ih * 4);
 names.forEach((n, i) => { const px = iconPixels(n); for (let y = 0; y < ICON_SIZE; y++) sheet.set(px.subarray(y * ICON_SIZE * 4, (y + 1) * ICON_SIZE * 4), ((Math.floor(i / cols) * ICON_SIZE + y) * iw + (i % cols) * ICON_SIZE) * 4); });
 write('icons.png', iw, ih, sheet);
 
+const tab = iconPixels('city');
+const favicon = new Uint8ClampedArray(56 * 56 * 4);
+for (let y = 0; y < 56; y++) for (let x = 0; x < 56; x++) { const q = ((y >> 2) * ICON_SIZE + (x >> 2)) * 4; favicon.set(tab.subarray(q, q + 4), (y * 56 + x) * 4); }
+write('favicon.png', 56, 56, favicon);
+
 mkdirSync('src/generated', { recursive: true });
 writeFileSync('src/generated/art.json', `${JSON.stringify({
   pages: heights.map((h, i) => ({ image: `city-${i}.png`, w: PAGE, h })),

@@ -34,7 +34,8 @@ export default defineConfig(({ mode }) => {
     base: './',
     plugins: [playablesSdk(!standalone), noPageVisibility()],
     define: { __STANDALONE__: JSON.stringify(standalone), __APP_VERSION__: JSON.stringify(pkg.version) },
-    optimizeDeps: { exclude: ['phaser'] },
+    resolve: { alias: { phaser: 'phaser/dist/phaser.esm.js' } },
+    optimizeDeps: { exclude: ['phaser', 'phaser/dist/phaser.esm.js'] },
     build: {
       outDir: standalone ? 'dist-standalone' : 'dist',
       target: 'es2022',
