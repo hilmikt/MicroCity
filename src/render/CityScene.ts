@@ -52,6 +52,8 @@ interface AgentView { img: Phaser.GameObjects.Image; light: Phaser.GameObjects.I
 const DEPTH = { terrain: -1e6, road: -9e5, zones: -8e5, ground: -7e5, fx: 1e5, shadow: 1.5e5, ghostTiles: 2e5, ghost: 2.1e5, icon: 3e5, text: 4e5 } as const;
 const LOCKED_TINT = 0x9aa3c9;
 const CLOSED_TINT = 0xa9a6b4;
+/** Slight differences in wall colour, so a street of the same house does not look copied. */
+const HOME_TONES = [0xffffff, 0xffdfc2, 0xffd0c4, 0xe9ffd9, 0xffffff, 0xeadcff, 0xfff3b8];
 const GREEN = 0x9be36f;
 const RED = 0xf0655a;
 const GOLD = 0xffd75e;
@@ -84,7 +86,7 @@ export class CityScene extends Phaser.Scene {
   private puffs: Puff[] = [];
   private spare: Phaser.GameObjects.Image[] = [];
   private bubbles = new Map<number, Phaser.GameObjects.Image>();
-  private signs: Phaser.GameObjects.GameObject[] = [];
+  private signs: { sign: Phaser.GameObjects.Image; label: Phaser.GameObjects.Text; x: number; y: number }[] = [];
   private glints: { x: number; y: number; t: number }[] = [];
   private clouds: { img: Phaser.GameObjects.Image; shadow: Phaser.GameObjects.Image; speed: number }[] = [];
   private zoneLayer!: Phaser.GameObjects.Graphics;
@@ -98,6 +100,7 @@ export class CityScene extends Phaser.Scene {
   private lightKey = '';
   private clock = 0;
   private slowTimer = 0;
+  private iconScale = 1;
   private smokeTimer = 0;
   private roadPath: { x: number; y: number }[] = [];
   private roadStart: { x: number; y: number } | null = null;
@@ -281,7 +284,7 @@ export class CityScene extends Phaser.Scene {
 
   private drawZones(): void {
     const g = this.zoneLayer.clear();
-    this.signs.forEach((s) => s.destroy());
+    this.signs.forEach((s) => { s.sign.destroy(); s.label.destroy(); });
     this.signs = [];
     const city = this.city;
     if (!city || this.showcase) return;
@@ -296,7 +299,7 @@ export class CityScene extends Phaser.Scene {
       const sign = this.sprite('for_sale').setPosition(p.x, p.y).setDepth(DEPTH.icon - 2);
       const label = this.add.text(p.x, p.y + 24, `$${z.cost.toLocaleString('en-US')}`, { fontFamily: '"Jersey 20"', fontSize: '12px', color: '#fff4cf', stroke: '#1d1a30', strokeThickness: 4, resolution: 4 })
         .setOrigin(0.5, 0.5).setDepth(DEPTH.icon - 1);
-      this.signs.push(sign, label);
+      this.signs.push({ sign, label, x: p.x, y: p.y });
     }
   }
 
@@ -539,11 +542,23 @@ export class CityScene extends Phaser.Scene {
     if (this.layoutDirty) this.rebuild();
     this.rig.update(real);
     this.rig.apply(this.cameras.main);
+    this.keepReadable();
     this.updateLight();
     this.updateBuildings();
     this.updateTraffic(real * pace);
     this.updateAmbience(real * pace, real);
     this.drawLive(real);
+  }
+
+  /** Signs and warnings grow in map terms when the camera is far away, so they stay legible. */
+  private keepReadable(): void {
+    const css = this.rig.zoom / this.rig.density;
+    const sign = Math.max(1, 1.15 / css);
+    for (const s of this.signs) {
+      s.sign.setScale(sign);
+      s.label.setScale(sign).setPosition(s.x, s.y + 24 * sign);
+    }
+    this.iconScale = Math.min(2, Math.max(1, 1.1 / css));
   }
 
   private updateLight(): void {
@@ -562,7 +577,8 @@ export class CityScene extends Phaser.Scene {
     for (const img of this.roads.values()) img.setTint(tint);
     for (const v of this.visuals.values()) {
       const off = v.building?.off === true;
-      v.img.setTint(v.locked ? locked : off ? closed : tint);
+      const home = v.building && buildingDef(v.building.def).residents ? (HOME_TONES[(v.building.id * 5 + v.building.x * 3) % HOME_TONES.length] as number) : 0xffffff;
+      v.img.setTint(v.locked ? locked : multiply(off ? closed : tint, home));
       v.light?.setAlpha(off || v.building?.status === 'building' ? 0 : lamps).setVisible(lamps > 0.02);
     }
     for (const a of this.agentViews.values()) { a.img.setTint(tint); a.light?.setAlpha(lamps).setVisible(lamps > 0.02); }
@@ -597,7 +613,7 @@ export class CityScene extends Phaser.Scene {
       let bubble = this.bubbles.get(b.id);
       if (problem) {
         if (!bubble) { bubble = this.add.image(0, 0, 'icons', 0).setDepth(DEPTH.icon); this.bubbles.set(b.id, bubble); }
-        bubble.setVisible(!fade).setFrame(ICONS.names.indexOf(problem)).setPosition(v.wx, top + bob);
+        bubble.setVisible(!fade).setFrame(ICONS.names.indexOf(problem)).setPosition(v.wx, top + bob).setScale(this.iconScale);
       } else bubble?.setVisible(false);
       if (b.id === this.selected) this.pointerImg.setVisible(true).setPosition(v.wx, top - 22 + bob - (problem || b.status !== 'active' ? 10 : 0));
     }
@@ -623,8 +639,8 @@ export class CityScene extends Phaser.Scene {
       const pop = city.state.population;
       const night = city.hour < 6 || city.hour > 21 ? 0.4 : 1;
       this.traffic.setTargets({
-        cars: Math.round(Math.min(34, pop / 9) * night * this.quality),
-        people: Math.round(Math.min(44, pop / 2.5) * night * this.quality),
+        cars: Math.round(Math.min(90, pop / 9, this.roads.size * 0.35) * night * this.quality),
+        people: Math.round(Math.min(110, pop / 2.5, 12 + this.roads.size * 0.5) * night * this.quality),
         buses: city.state.buildings.some((b) => b.def === 'bus_depot' && b.status !== 'building'),
         vans: city.metrics.goods.supply > 0 || pop > 60,
       });

@@ -32,6 +32,11 @@ export class Dialogs {
   get isOpen(): boolean { return this.stack.length > 0; }
   get top(): string | null { return this.stack[this.stack.length - 1]?.id ?? null; }
 
+  /** Everything behind an open window ignores focus, taps and screen readers. */
+  private freezeRest(on: boolean): void {
+    for (const el of this.ui.root.children) if (el !== this.layer) (el as HTMLElement).inert = on;
+  }
+
   /** Keeps Tab inside the window. */
   private trap(e: KeyboardEvent): void {
     if (e.key !== 'Tab') return;
@@ -50,10 +55,11 @@ export class Dialogs {
     this.stack.push({ id, el, back, returnTo: document.activeElement as HTMLElement | null });
     this.layer.append(el);
     this.layer.hidden = false;
+    this.freezeRest(true);
     this.layer.className = `dialogs layer-${id}`;
     this.ui.game.scene.pointer.cancel();
     this.ui.game.clock.hold('dialog');
-    (el.querySelector<HTMLElement>('[data-focus]') ?? el.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
+    (el.querySelector<HTMLElement>('[data-focus]') ?? el.querySelector<HTMLElement>('button:not([aria-disabled=true])'))?.focus({ preventScroll: true });
   }
   close(): void {
     const d = this.stack.pop();
@@ -62,6 +68,7 @@ export class Dialogs {
     const under = this.stack[this.stack.length - 1];
     if (under) { under.el.hidden = false; this.layer.className = `dialogs layer-${under.id}`; return; }
     this.layer.hidden = true;
+    this.freezeRest(false);
     this.ui.game.clock.release('dialog');
     if (d.returnTo?.isConnected) d.returnTo.focus({ preventScroll: true });
     this.queue.shift()?.();
@@ -142,12 +149,14 @@ export class Dialogs {
     };
     const toggle = h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(s.dayNight), 'aria-label': 'Day and night', 'data-id': 'set-daynight' }, h('span', {}));
     toggle.addEventListener('click', () => { s.dayNight = !s.dayNight; toggle.setAttribute('aria-checked', String(s.dayNight)); apply(); });
+    const done = button('Done', () => this.close(), { class: 'green', icon: 'check', id: 'settings-done' });
+    done.dataset['focus'] = '1';
     this.open('settings', '', 'Settings', () => this.close(),
       this.heading('gear', 'Settings'),
       slider('music', 'Music', 'music'), slider('sound', 'Sounds', 'sound'),
       h('div', { class: 'field slider' }, icon('moon'), h('span', {}, 'Day and night'), toggle),
-      h('p', { class: 'hint' }, `MicroCity ${__APP_VERSION__}. Built with Phaser. Font: Jersey 20.`),
-      this.footer(button('Done', () => this.close(), { class: 'green', icon: 'check', id: 'settings-done' })));
+      h('p', { class: 'hint' }, `Version ${__APP_VERSION__}. Built with Phaser.`),
+      this.footer(done));
   }
 
   help(): void {
@@ -234,7 +243,7 @@ export class Dialogs {
       this.open('crisis', 'bad', 'Out of money', () => this.close(),
         this.heading('warn', 'Out of Money'),
         h('p', {}, 'The treasury is empty, so nothing new can be built. The city keeps running.'),
-        h('p', {}, 'Close buildings you can spare, change the tax rate, or take a loan. If the debt lasts three days, the regional council steps in.'),
+        h('p', {}, 'Shut down buildings you can spare, change the tax rate, or take a loan. If the debt lasts three days, the regional council steps in.'),
         this.footer(button('Later', () => this.close(), { class: 'grey' }), button('Open Economy', () => { this.close(); this.ui.show('economy'); }, { class: 'green', icon: 'chart', id: 'crisis-economy' })));
     });
   }

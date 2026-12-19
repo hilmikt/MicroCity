@@ -30,6 +30,14 @@ export interface Agent {
 
 export interface TrafficTargets { cars: number; people: number; buses: boolean; vans: boolean }
 
+function carLook(t: TrafficTargets): string {
+  const roll = Math.random();
+  if (t.buses && roll < 0.14) return 'bus';
+  if (t.vans && roll < 0.32) return 'van';
+  if (roll < 0.42) return 'taxi';
+  return ['red', 'blue', 'white', 'teal'][Math.floor(Math.random() * 4)] as string;
+}
+
 /** Cosmetic cars and pedestrians. Never touches the simulation, so it may use Math.random. */
 export class Traffic {
   readonly agents: Agent[] = [];
@@ -77,12 +85,10 @@ export class Traffic {
     const limitPeople = Math.min(t.people, this.tiles.length * 2);
     for (const [kind, limit] of [['car', limitCars], ['person', limitPeople]] as const) {
       const count = this.agents.reduce((n, a) => n + Number(a.kind === kind), 0);
-      if (count < limit) {
-        const roll = Math.random();
-        const look = kind === 'person' ? String(Math.floor(Math.random() * 6))
-          : t.buses && roll < 0.14 ? 'bus' : t.vans && roll < 0.32 ? 'van' : roll < 0.42 ? 'taxi' : ['red', 'blue', 'white', 'teal'][Math.floor(Math.random() * 4)] as string;
-        this.spawn(kind, look);
-      } else if (count > limit) this.agents.splice(this.agents.findIndex((a) => a.kind === kind), 1);
+      if (count > limit) { this.agents.splice(this.agents.findIndex((a) => a.kind === kind), 1); continue; }
+      // A city that was just opened fills up at once; later changes are gradual.
+      const add = count < limit * 0.4 ? Math.ceil(limit * 0.8) - count : Number(count < limit);
+      for (let i = 0; i < add; i++) this.spawn(kind, kind === 'person' ? String(Math.floor(Math.random() * 6)) : carLook(t));
     }
   }
 

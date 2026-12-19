@@ -31,9 +31,13 @@ function modifierChip(x: Modifier): HTMLElement {
 export function overview(ui: Ui): Panel {
   const city = ui.game.city as City;
   const advice = (m: Metrics): string => {
+    const full = city.state.population >= m.housing * 0.9;
+    if (full && city.state.stage === 4 && !city.state.finished && city.state.happiness >= 70) {
+      return 'Short on space? Clear a few small homes and put up a Skyscraper. One full tower houses 3,600 people.';
+    }
     const worst = [...NEEDS].sort((a, b) => m.happiness[a[0]] - m.happiness[b[0]])[0];
     if (worst && m.happiness[worst[0]] < 0.8) return worst[3];
-    if (city.state.population >= m.housing * 0.9) return 'Homes are full. Build more to keep growing.';
+    if (full) return 'Homes are full. Build more to keep growing.';
     if (m.happinessAdjust.tax < -5) return 'Lower taxes would cheer people up.';
     return 'The city is doing well. Keep expanding.';
   };

@@ -7,8 +7,7 @@ type Plan = readonly [def: string, x: number, y: number, level: number, rot?: 0 
 const PLAN: readonly Plan[] = [
   ['skyscraper', 7, 5, 2], ['office_tower', 12, 5, 3, 1], ['premium_apartment', 5, 7, 2], ['hospital', 12, 8, 2], ['city_park', 7, 8, 3],
   ['general_store', 9, 7, 2], ['restaurant', 10, 7, 2, 1], ['apartment', 11, 7, 3], ['apartment', 9, 5, 2], ['apartment', 10, 5, 1, 1],
-  ['school', 12, 12, 3], ['solar_farm', 5, 12, 3], ['small_farm', 5, 9, 3], ['stadium', 7, 12, 2], ['clinic', 12, 10, 2], ['restaurant', 13, 10, 3], ['apartment', 14, 10, 3], ['family_house', 14, 9, 2], ['family_house', 14, 8, 1, 1], ['apartment', 14, 6, 2], ['small_house', 14, 5, 2], ['general_store', 14, 12, 2], ['family_house', 14, 13, 3], ['small_house', 14, 14, 3],
- 
+  ['school', 12, 12, 3], ['solar_farm', 8, 15, 3], ['small_farm', 5, 9, 3], ['stadium', 7, 12, 2], ['clinic', 12, 10, 2], ['restaurant', 13, 10, 3], ['apartment', 14, 10, 3], ['family_house', 14, 9, 2], ['family_house', 14, 8, 1, 1], ['apartment', 14, 6, 2], ['small_house', 14, 5, 2], ['general_store', 14, 12, 2], ['family_house', 14, 13, 3], ['small_house', 14, 14, 3],
   ['family_house', 10, 12, 1], ['family_house', 10, 13, 2, 1], ['small_house', 10, 14, 1], ['grocery_store', 9, 8, 2], ['small_park', 10, 8, 3],
 ];
 

@@ -3,8 +3,7 @@ import { MAP_SIZE } from '../data/world.ts';
 import { toMap, toWorld } from './iso.ts';
 
 const LEVELS = [0.5, 0.75, 1, 1.5, 2, 3, 4, 5, 6, 8];
-/** Zoom limits in CSS pixels per art pixel, so every screen density gets the same range. */
-const MIN_CSS = 0.3;
+/** Closest zoom in CSS pixels per art pixel, so every screen density gets the same range. */
 const MAX_CSS = 4;
 const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
 
@@ -23,7 +22,8 @@ export class CameraRig {
   private target: { x: number; y: number; zoom: number } | null = null;
   private anchor: { sx: number; sy: number; wx: number; wy: number; zoom: number } | null = null;
 
-  get minZoom(): number { return MIN_CSS * this.density; }
+  /** Far enough out to see the whole map with a little room around it. */
+  get minZoom(): number { return Math.min(this.density, Math.max(0.3 * this.density, Math.min(this.w / 1400, this.h / 900))); }
   get maxZoom(): number { return MAX_CSS * this.density; }
 
   /** Keeps the same spot centred and the same apparent size when the screen changes. */
