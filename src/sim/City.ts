@@ -1,0 +1,609 @@
+import { BUILDINGS, LEVELS, MAX_LEVEL, ROAD_COST, buildingDef } from '../data/buildings.ts';
+import { EVENTS, EVENT_BUDGET, eventDef } from '../data/events.ts';
+import { ACHIEVEMENTS, MISSIONS, missionDef, type AchievementDef, type GoalView, type MissionDef } from '../data/missions.ts';
+import { RESEARCH, researchDef } from '../data/research.ts';
+import { STAGES, stageDef } from '../data/stages.ts';
+import type { BuildingDef, EventDef, ResearchDef, Stage, ZoneDef } from '../data/types.ts';
+import { CLEARING_COST, inBounds, tileIndex, zoneDef, zoneIdAt, zoneNeighbours } from '../data/world.ts';
+import { Grid, currentTerrain, edgeTiles, footprint, tilesOf } from './grid.ts';
+import { computeMetrics, maintenanceOf, modifier, willingness, type Metrics } from './metrics.ts';
+import {
+  HOURS_PER_DAY, TAX_MAX, TAX_MIN, TICKS_PER_DAY, TICKS_PER_HOUR, cents, clamp, emptyLedger, nextRandom, sum,
+  type Building, type CityState, type ExpenseKey, type FinanceStatus, type IncomeKey,
+} from './state.ts';
+
+export type Result = { ok: true } | { ok: false; reason: string };
+const OK: Result = { ok: true };
+const no = (reason: string): Result => ({ ok: false, reason });
+
+export type CityEvent =
+  | { type: 'layout' }
+  | { type: 'placed'; building: Building }
+  | { type: 'completed'; building: Building; upgrade: boolean }
+  | { type: 'demolished'; building: Building; refund: number }
+  | { type: 'zone'; zone: ZoneDef }
+  | { type: 'stage'; stage: Stage }
+  | { type: 'finished' }
+  | { type: 'mission'; mission: MissionDef }
+  | { type: 'achievement'; achievement: AchievementDef }
+  | { type: 'research'; research: ResearchDef }
+  | { type: 'event'; event: EventDef }
+  | { type: 'finance'; status: FinanceStatus }
+  | { type: 'relief'; amount: number }
+  | { type: 'day'; day: number };
+
+export const REFUND_IN_PROGRESS = 0.75;
+export const REFUND_FINISHED = 0.5;
+const LOAN_BY_STAGE: Record<Stage, number> = { 1: 4000, 2: 25_000, 3: 200_000, 4: 1_000_000 };
+const LOAN_DAYS = 10;
+const LOAN_INTEREST = 0.12;
+const RELIEF_AFTER_DAYS = 3;
+const RELIEF_COOLDOWN = 8;
+const RELIEF_BUFFER: Record<Stage, number> = { 1: 1500, 2: 6000, 3: 50_000, 4: 250_000 };
+const HISTORY_DAYS = 30;
+
+/** The city: all rules that change state live here. Knows nothing about rendering or the DOM. */
+export class City {
+  readonly state: CityState;
+  grid: Grid;
+  metrics: Metrics;
+  private listeners = new Set<(e: CityEvent) => void>();
+
+  constructor(state: CityState) {
+    this.state = state;
+    this.grid = new Grid(state);
+    this.metrics = computeMetrics(state, this.grid);
+  }
+
+  on(fn: (e: CityEvent) => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+  private emit(e: CityEvent): void { for (const fn of this.listeners) fn(e); }
+
+  // ---- Time -------------------------------------------------------------
+
+  get day(): number { return Math.floor(this.state.tick / TICKS_PER_DAY) + 1; }
+  /** Fractional hour of the day, 0-24. */
+  get hour(): number { return (this.state.tick % TICKS_PER_DAY) / TICKS_PER_HOUR; }
+  private get totalHours(): number { return Math.floor(this.state.tick / TICKS_PER_HOUR); }
+
+  /** Advance exactly one fixed step. */
+  step(): void {
+    this.state.tick++;
+    this.advanceConstruction();
+    if (this.state.tick % TICKS_PER_HOUR === 0) this.hourly();
+    if (this.state.tick % TICKS_PER_DAY === 0) this.daily();
+  }
+
+  private advanceConstruction(): void {
+    const speed = modifier(this.state, 'buildSpeed');
+    let finished: { building: Building; upgrade: boolean }[] | undefined;
+    for (const b of this.state.buildings) {
+      if (b.status === 'active') continue;
+      b.left -= speed;
+      if (b.left > 0) continue;
+      const upgrade = b.status === 'upgrading';
+      if (upgrade) { b.level++; this.state.stats.upgrades++; } else this.state.stats.builtTotal++;
+      b.status = 'active';
+      b.left = 0;
+      b.total = 0;
+      b.pending = 0;
+      (finished ??= []).push({ building: b, upgrade });
+    }
+    if (!finished) return;
+    this.layoutChanged();
+    for (const f of finished) this.emit({ type: 'completed', ...f });
+    this.checkGoals();
+  }
+
+  private hourly(): void {
+    const s = this.state;
+    this.refresh();
+    const m = this.metrics;
+
+    this.earn('tax', m.income.tax / HOURS_PER_DAY);
+    this.earn('commercial', m.income.commercial / HOURS_PER_DAY);
+    this.earn('industrial', m.income.industrial / HOURS_PER_DAY);
+    this.earn('agriculture', m.income.agriculture / HOURS_PER_DAY);
+    this.spend('maintenance', m.expenses.maintenance / HOURS_PER_DAY);
+    this.spend('roads', m.expenses.roads / HOURS_PER_DAY);
+
+    const produced = m.food.production / HOURS_PER_DAY;
+    s.stats.foodProduced += produced;
+    s.food = clamp(s.food + produced - m.food.consumption / HOURS_PER_DAY, 0, m.food.storage);
+
+    s.happiness = clamp(s.happiness + (m.happinessTarget - s.happiness) * 0.09, 0, 100);
+    s.stats.happyHours = s.happiness > 75 && s.population > 0 ? s.stats.happyHours + 1 : 0;
+    this.movePeople();
+    s.tech += m.techPerDay / HOURS_PER_DAY;
+
+    if (s.modifiers.length) {
+      for (const mod of s.modifiers) mod.hours--;
+      s.modifiers = s.modifiers.filter((mod) => mod.hours > 0);
+    }
+    this.updateFinance();
+    this.refresh();
+    this.checkGoals();
+    this.rollEvent();
+  }
+
+  private movePeople(): void {
+    const s = this.state;
+    const housing = this.metrics.housing;
+    const target = housing * willingness(s.happiness);
+    let change: number;
+    if (s.population < target) change = Math.max(0.5, (target - s.population) * 0.06) * modifier(s, 'growth');
+    else if (s.population > housing) change = -Math.max(1, (s.population - housing) * 0.35);
+    else change = (target - s.population) * 0.05;
+    s.flow += change;
+    const whole = Math.trunc(s.flow);
+    s.flow -= whole;
+    s.population = whole > 0
+      ? Math.min(s.population + whole, Math.max(s.population, Math.ceil(target)))
+      : Math.max(0, s.population + whole);
+    s.stats.peakPopulation = Math.max(s.stats.peakPopulation, s.population);
+  }
+
+  /** Midnight: close the books, reprice the markets, service the loan. */
+  private daily(): void {
+    const s = this.state;
+    const m = this.metrics;
+    if (s.loan) {
+      const due = cents(Math.min(s.loan.daily, s.loan.remaining));
+      this.spend('loan', due);
+      s.loan.remaining = cents(s.loan.remaining - due);
+      if (s.loan.remaining <= 0) s.loan = null;
+    }
+
+    const foodTarget = clamp(1.2 * Math.sqrt((m.food.consumption + 40) / (m.food.production + 40)), 0.5, 2.2);
+    s.foodPrice += (foodTarget - s.foodPrice) * 0.35;
+    const goodsTarget = m.goods.supply === 0 ? 1.1 : clamp(Math.sqrt(m.goods.demand / m.goods.supply), 0.35, 1.25);
+    s.goodsPrice += (goodsTarget - s.goodsPrice) * 0.35;
+
+    if (s.treasury < 0) {
+      s.finance.crisisDays++;
+      const closedDay = this.day - 1;
+      if (s.finance.crisisDays >= RELIEF_AFTER_DAYS && closedDay - s.finance.lastReliefDay >= RELIEF_COOLDOWN) {
+        const amount = Math.ceil(-s.treasury + RELIEF_BUFFER[s.stage]);
+        s.finance.lastReliefDay = closedDay;
+        this.earn('grants', amount);
+        this.emit({ type: 'relief', amount });
+      }
+    } else s.finance.crisisDays = 0;
+
+    s.history.push({
+      day: this.day - 1, treasury: cents(s.treasury), population: s.population, happiness: Math.round(s.happiness),
+      income: cents(sum(s.today.income)), expenses: cents(sum(s.today.expenses)),
+    });
+    if (s.history.length > HISTORY_DAYS) s.history.shift();
+    s.today = emptyLedger();
+    this.updateFinance();
+    this.refresh();
+    this.emit({ type: 'day', day: this.day });
+  }
+
+  // ---- Money ------------------------------------------------------------
+
+  private earn(key: IncomeKey, amount: number): void {
+    const a = cents(amount);
+    this.state.treasury = cents(this.state.treasury + a);
+    this.state.today.income[key] = cents(this.state.today.income[key] + a);
+    this.state.stats.earned = cents(this.state.stats.earned + a);
+  }
+  private spend(key: ExpenseKey, amount: number): void {
+    const a = cents(amount);
+    this.state.treasury = cents(this.state.treasury - a);
+    this.state.today.expenses[key] = cents(this.state.today.expenses[key] + a);
+  }
+  private invest(amount: number): void {
+    const a = cents(amount);
+    this.state.treasury = cents(this.state.treasury - a);
+    this.state.today.investment = cents(this.state.today.investment + a);
+  }
+
+  private updateFinance(): void {
+    const s = this.state;
+    const before = s.finance.status;
+    const runway = s.treasury + this.metrics.net * 2;
+    const next: FinanceStatus = s.treasury < 0 ? 'crisis' : runway < 0 ? 'warning' : 'stable';
+    if (next === before) return;
+    s.finance.status = next;
+    if (before === 'crisis') s.stats.recoveries++;
+    this.emit({ type: 'finance', status: next });
+  }
+
+  setTax(rate: number): void {
+    this.state.taxRate = clamp(Math.round(rate * 100) / 100, TAX_MIN, TAX_MAX);
+    this.refresh();
+  }
+
+  loanOffer(): { amount: number; total: number; days: number } {
+    const amount = LOAN_BY_STAGE[this.state.stage];
+    return { amount, total: Math.round(amount * (1 + LOAN_INTEREST)), days: LOAN_DAYS };
+  }
+  takeLoan(): Result {
+    if (this.state.loan) return no('Repay the current loan first.');
+    const { amount, total, days } = this.loanOffer();
+    this.state.loan = { remaining: total, daily: cents(total / days) };
+    this.state.treasury = cents(this.state.treasury + amount);
+    this.state.today.investment = cents(this.state.today.investment - amount);
+    this.updateFinance();
+    this.refresh();
+    return OK;
+  }
+  repayLoan(): Result {
+    const loan = this.state.loan;
+    if (!loan) return no('There is no loan to repay.');
+    if (this.state.treasury < loan.remaining) return no('Not enough money to repay it all.');
+    this.spend('loan', loan.remaining);
+    this.state.loan = null;
+    this.refresh();
+    return OK;
+  }
+
+  // ---- Construction -----------------------------------------------------
+
+  isUnlocked(def: BuildingDef): boolean {
+    return !def.unique && this.state.stage >= def.stage && (!def.research || this.state.research.includes(def.research));
+  }
+  lockReason(def: BuildingDef): string | null {
+    if (this.state.stage < def.stage) return `Unlocks at the ${stageDef(def.stage).name} stage`;
+    if (def.research && !this.state.research.includes(def.research)) return `Needs research: ${researchDef(def.research).name}`;
+    return null;
+  }
+
+  priceOf(def: BuildingDef): number { return Math.round(def.cost * modifier(this.state, 'buildCost')); }
+
+  /** Total price at a spot, including clearing trees and rocks. */
+  priceAt(def: BuildingDef, x: number, y: number, rot: 0 | 1): number {
+    const [w, h] = footprint(def, rot);
+    let clearing = 0;
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      if (inBounds(x + i, y + j)) clearing += CLEARING_COST[currentTerrain(this.state, tileIndex(x + i, y + j))];
+    }
+    return this.priceOf(def) + clearing;
+  }
+
+  private tileProblem(x: number, y: number): string | null {
+    if (!inBounds(x, y)) return 'Outside the map.';
+    if (!this.state.zones.includes(zoneIdAt(x, y))) return 'Unlock this land first.';
+    const t = tileIndex(x, y);
+    if (currentTerrain(this.state, t) === 'water') return 'Cannot build on water.';
+    if (this.grid.occupant[t]) return 'Something is already here.';
+    return null;
+  }
+
+  /** Checks the spot only, not the price. */
+  canPlace(def: BuildingDef, x: number, y: number, rot: 0 | 1): Result {
+    const [w, h] = footprint(def, rot);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const problem = this.tileProblem(x + i, y + j);
+      if (problem) return no(problem);
+      if (this.grid.road[tileIndex(x + i, y + j)]) return no('A road is in the way.');
+    }
+    if (def.needsShore && !edgeTiles(x, y, w, h).some((t) => currentTerrain(this.state, t) === 'water')) return no('Must be next to water.');
+    if (def.needsRoad && !this.grid.touchesNetwork(def, x, y, rot)) return no('Needs a road linked to the Town Hall.');
+    return OK;
+  }
+
+  build(defId: string, x: number, y: number, rot: 0 | 1 = 0): Result {
+    const def = buildingDef(defId);
+    if (!this.isUnlocked(def)) return no(this.lockReason(def) ?? 'Not available.');
+    const spot = this.canPlace(def, x, y, rot);
+    if (!spot.ok) return spot;
+    const cost = this.priceAt(def, x, y, rot);
+    if (this.state.treasury < cost) return no('Not enough money.');
+    this.invest(cost);
+    const [w, h] = footprint(def, rot);
+    this.clearTiles(tilesOf(x, y, w, h));
+    const ticks = def.buildHours * TICKS_PER_HOUR;
+    const b: Building = {
+      id: this.state.nextId++, def: def.id, x, y, rot, level: 1, status: 'building', left: ticks, total: ticks,
+      invested: this.priceOf(def), pending: this.priceOf(def), off: false,
+    };
+    this.state.buildings.push(b);
+    this.layoutChanged();
+    this.emit({ type: 'placed', building: b });
+    return OK;
+  }
+
+  private clearTiles(tiles: number[]): void {
+    for (const t of tiles) {
+      const terrain = currentTerrain(this.state, t);
+      if (terrain === 'forest' || terrain === 'rock') this.state.cleared.push(t);
+    }
+  }
+
+  byId(id: number): Building | undefined { return this.state.buildings.find((b) => b.id === id); }
+
+  upgradeCost(b: Building): number {
+    return Math.round(this.priceOf(buildingDef(b.def)) * (LEVELS.cost[b.level] ?? 0));
+  }
+  canUpgrade(b: Building): Result {
+    const def = buildingDef(b.def);
+    if (def.unique) return no('Grows with the city stage.');
+    if (b.level >= MAX_LEVEL) return no('Already at the top level.');
+    if (b.status !== 'active') return no('Wait until work is finished.');
+    const stage = Math.max(LEVELS.stage[b.level] as number, def.stage) as Stage;
+    if (this.state.stage < stage) return no(`Level ${b.level + 1} unlocks at the ${stageDef(stage).name} stage.`);
+    return OK;
+  }
+  upgrade(id: number): Result {
+    const b = this.byId(id);
+    if (!b) return no('Building not found.');
+    const can = this.canUpgrade(b);
+    if (!can.ok) return can;
+    const cost = this.upgradeCost(b);
+    if (this.state.treasury < cost) return no('Not enough money.');
+    this.invest(cost);
+    b.invested += cost;
+    b.pending = cost;
+    b.status = 'upgrading';
+    b.total = b.left = Math.round(buildingDef(b.def).buildHours * TICKS_PER_HOUR * 0.75);
+    this.refresh();
+    this.emit({ type: 'layout' });
+    return OK;
+  }
+
+  refundFor(b: Building): number {
+    return Math.floor((b.invested - b.pending) * REFUND_FINISHED + b.pending * REFUND_IN_PROGRESS);
+  }
+  demolish(id: number): Result {
+    const b = this.byId(id);
+    if (!b) return no('Building not found.');
+    if (buildingDef(b.def).unique) return no('The Town Hall cannot be demolished.');
+    const refund = this.refundFor(b);
+    this.state.buildings = this.state.buildings.filter((o) => o !== b);
+    this.invest(-refund);
+    this.state.stats.demolished++;
+    this.updateFinance();
+    this.layoutChanged();
+    this.emit({ type: 'demolished', building: b, refund });
+    return OK;
+  }
+
+  /** Close or reopen a building to save most of its maintenance. */
+  toggleOpen(id: number): Result {
+    const b = this.byId(id);
+    if (!b || buildingDef(b.def).unique) return no('This building must stay open.');
+    if (b.status !== 'active') return no('Wait until work is finished.');
+    b.off = !b.off;
+    this.layoutChanged();
+    return OK;
+  }
+
+  // ---- Roads ------------------------------------------------------------
+
+  canRoad(x: number, y: number): Result {
+    const problem = this.tileProblem(x, y);
+    if (problem) return no(problem);
+    if (this.grid.road[tileIndex(x, y)]) return no('There is already a road here.');
+    return OK;
+  }
+  roadCost(x: number, y: number): number { return ROAD_COST + CLEARING_COST[currentTerrain(this.state, tileIndex(x, y))]; }
+
+  /** Lays every valid tile it can afford. Returns how many were laid. */
+  buildRoads(tiles: readonly { x: number; y: number }[]): { laid: number; reason?: string } {
+    let laid = 0;
+    let reason: string | undefined;
+    for (const { x, y } of tiles) {
+      const can = this.canRoad(x, y);
+      if (!can.ok) { reason ??= can.reason; continue; }
+      const cost = this.roadCost(x, y);
+      if (this.state.treasury < cost) { reason = 'Not enough money.'; break; }
+      this.invest(cost);
+      const t = tileIndex(x, y);
+      this.clearTiles([t]);
+      this.state.roads.push(t);
+      this.grid.road[t] = 1;
+      laid++;
+    }
+    if (laid) {
+      this.state.stats.roadsBuilt += laid;
+      this.layoutChanged();
+      this.checkGoals();
+    }
+    return reason === undefined ? { laid } : { laid, reason };
+  }
+  removeRoad(x: number, y: number): Result {
+    const t = tileIndex(x, y);
+    if (!inBounds(x, y) || !this.grid.road[t]) return no('No road here.');
+    this.state.roads = this.state.roads.filter((r) => r !== t);
+    this.invest(-ROAD_COST * REFUND_FINISHED);
+    this.layoutChanged();
+    return OK;
+  }
+
+  // ---- Land -------------------------------------------------------------
+
+  canUnlockZone(id: number): Result {
+    const z = zoneDef(id);
+    if (this.state.zones.includes(id)) return no('You already own this land.');
+    if (!zoneNeighbours(id).some((n) => this.state.zones.includes(n))) return no('Unlock a neighbouring area first.');
+    if (this.state.stage < z.stage) return no(`Available at the ${stageDef(z.stage).name} stage.`);
+    return OK;
+  }
+  unlockZone(id: number): Result {
+    const can = this.canUnlockZone(id);
+    if (!can.ok) return can;
+    const z = zoneDef(id);
+    if (this.state.treasury < z.cost) return no('Not enough money.');
+    this.invest(z.cost);
+    this.state.zones.push(id);
+    this.layoutChanged();
+    this.emit({ type: 'zone', zone: z });
+    this.checkGoals();
+    return OK;
+  }
+
+  // ---- Progression ------------------------------------------------------
+
+  canResearch(r: ResearchDef): Result {
+    if (this.state.research.includes(r.id)) return no('Already completed.');
+    if (this.state.stage < r.stage) return no(`Available at the ${stageDef(r.stage).name} stage.`);
+    const missing = r.requires.find((id) => !this.state.research.includes(id));
+    if (missing) return no(`Needs ${researchDef(missing).name}.`);
+    if (Math.floor(this.state.tech) < r.cost) return no('Not enough tech points.');
+    return OK;
+  }
+  research(id: string): Result {
+    const r = researchDef(id);
+    const can = this.canResearch(r);
+    if (!can.ok) return can;
+    this.state.tech -= r.cost;
+    this.state.research.push(id);
+    this.refresh();
+    this.emit({ type: 'research', research: r });
+    this.checkGoals();
+    return OK;
+  }
+
+  goalView(): GoalView {
+    const counts = new Map<string, number>();
+    for (const b of this.state.buildings) {
+      if (b.status !== 'building') counts.set(b.def, (counts.get(b.def) ?? 0) + 1);
+    }
+    return {
+      state: this.state, metrics: this.metrics,
+      count: (...ids) => ids.reduce((n, id) => n + (counts.get(id) ?? 0), 0),
+    };
+  }
+
+  /** Missions on offer: everything unclaimed for the current stage, ready ones first. */
+  openMissions(): { def: MissionDef; value: number; done: boolean }[] {
+    const v = this.goalView();
+    return MISSIONS
+      .filter((d) => d.stage <= this.state.stage && !this.state.missionsClaimed.includes(d.id))
+      .map((def) => {
+        const done = this.state.missionsDone.includes(def.id);
+        return { def, done, value: done ? def.target : clamp(Math.floor(def.progress(v)), 0, def.target) };
+      })
+      .sort((a, b) => Number(b.done) - Number(a.done));
+  }
+  claimMission(id: string): Result {
+    const d = missionDef(id);
+    if (!d || !this.state.missionsDone.includes(id)) return no('This mission is not finished yet.');
+    if (this.state.missionsClaimed.includes(id)) return no('Reward already collected.');
+    this.state.missionsClaimed.push(id);
+    this.earn('grants', d.reward.money);
+    this.state.tech += d.reward.tech;
+    this.updateFinance();
+    this.refresh();
+    return OK;
+  }
+
+  stageProgress(): { label: string; unit: string; target: number; value: number; met: boolean }[] {
+    return stageDef(this.state.stage).next.map((r) => {
+      const value = r.value(this.state, this.metrics);
+      return { label: r.label, unit: r.unit, target: r.target, value, met: value >= r.target };
+    });
+  }
+
+  private checkGoals(): void {
+    const s = this.state;
+    const v = this.goalView();
+    for (const d of MISSIONS) {
+      if (d.stage > s.stage || s.missionsDone.includes(d.id)) continue;
+      if (d.progress(v) >= d.target) { s.missionsDone.push(d.id); this.emit({ type: 'mission', mission: d }); }
+    }
+    for (const a of ACHIEVEMENTS) {
+      if (!s.achievements.includes(a.id) && a.earned(v)) { s.achievements.push(a.id); this.emit({ type: 'achievement', achievement: a }); }
+    }
+    if (!this.stageProgress().every((r) => r.met)) return;
+    if (s.stage < STAGES.length) {
+      s.stage = (s.stage + 1) as Stage;
+      const hall = s.buildings.find((b) => buildingDef(b.def).unique);
+      if (hall) hall.level = Math.min(MAX_LEVEL, s.stage);
+      this.layoutChanged();
+      this.emit({ type: 'stage', stage: s.stage });
+    } else if (!s.finished) {
+      s.finished = true;
+      this.emit({ type: 'finished' });
+    }
+  }
+
+  // ---- Events -----------------------------------------------------------
+
+  private rollEvent(): void {
+    const s = this.state;
+    if (s.pendingEvent || this.totalHours < s.nextEventHour) return;
+    s.nextEventHour = this.totalHours + 60 + Math.floor(nextRandom(s) * 48);
+    const industry = this.metrics.goods.supply > 0;
+    const pool = EVENTS.filter((e) => s.stage >= e.minStage && s.population >= e.minPopulation && e.id !== s.lastEvent
+      && (e.id !== 'machinery_failure' || industry)
+      // Bad luck never arrives while the city is already in trouble.
+      && (e.tone === 'good' || s.finance.status === 'stable'));
+    const total = pool.reduce((n, e) => n + e.weight, 0);
+    if (total === 0) return;
+    let pick = nextRandom(s) * total;
+    const event = pool.find((e) => (pick -= e.weight) < 0) ?? (pool[0] as EventDef);
+    this.startEvent(event);
+  }
+  startEvent(event: EventDef): void {
+    this.state.pendingEvent = event.id;
+    this.state.lastEvent = event.id;
+    this.emit({ type: 'event', event });
+  }
+  eventMoney(fraction: number): number { return Math.round(fraction * EVENT_BUDGET[this.state.stage]); }
+  resolveEvent(choice: number): Result {
+    const s = this.state;
+    const event = s.pendingEvent ? eventDef(s.pendingEvent) : undefined;
+    const c = event?.choices[choice];
+    if (!event || !c) { s.pendingEvent = null; return no('That event has passed.'); }
+    const cost = this.eventMoney(c.cost);
+    if (cost > 0 && s.treasury < cost) return no('Not enough money.');
+    if (cost > 0) this.spend('events', cost);
+    if (c.gain) this.earn('grants', this.eventMoney(c.gain));
+    for (const e of c.effects) s.modifiers.push({ source: event.name, key: e.key, value: e.value, hours: e.hours });
+    s.pendingEvent = null;
+    s.stats.eventsHandled++;
+    this.refresh();
+    this.checkGoals();
+    return OK;
+  }
+
+  /** Adds a one-off timed effect from outside the simulation (for example a verified reward). */
+  addModifier(source: string, key: Parameters<typeof modifier>[1], value: number, hours: number): void {
+    this.state.modifiers.push({ source, key, value, hours });
+    this.refresh();
+  }
+  addGrant(amount: number): void {
+    this.earn('grants', amount);
+    this.updateFinance();
+  }
+
+  // ---- Derived data -----------------------------------------------------
+
+  refresh(): void { this.metrics = computeMetrics(this.state, this.grid); }
+  private layoutChanged(): void {
+    this.grid = new Grid(this.state);
+    this.refresh();
+    this.emit({ type: 'layout' });
+  }
+
+  /** Projected daily numbers for a building once open. */
+  static preview(def: BuildingDef): { label: string; value: string }[] {
+    const rows: { label: string; value: string }[] = [];
+    const add = (label: string, v: number | undefined, suffix = ''): void => {
+      if (v) rows.push({ label, value: `${v.toLocaleString('en-US')}${suffix}` });
+    };
+    add('Homes for', def.residents);
+    add('Food', def.food, '/day');
+    add('Water', def.water, '/day');
+    add('Power', def.power);
+    add('Serves', def.customers);
+    add('Output', def.industry ? Math.round(def.industry) : undefined, '/day');
+    add('Patients', def.health);
+    add('Students', def.education);
+    add('Cleans for', def.sanitation);
+    add('Visitors', def.recreation);
+    add('Tech', def.tech, '/day');
+    add('Tourists', def.tourism);
+    if (def.transit) rows.push({ label: 'Shop income', value: `+${Math.round(def.transit * 100)}%` });
+    add('Jobs', def.jobs);
+    return rows;
+  }
+}
+
+export { BUILDINGS, RESEARCH, maintenanceOf };
