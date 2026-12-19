@@ -1,0 +1,36 @@
+{
+  "name": "microcity",
+  "version": "1.0.0",
+  "description": "MicroCity: an isometric pixel-art city-building and economy game for YouTube Playables.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "vite --mode standalone",
+    "art": "node tools/art/build.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && vite build --mode playables",
+    "build:standalone": "npm run typecheck && vite build --mode standalone",
+    "check:bundle": "node tools/check-bundle.ts",
+    "package": "npm run build && npm run check:bundle && node tools/package.ts",
+    "preview": "vite preview --mode standalone --outDir dist-standalone",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "balance": "node tools/balance.ts",
+    "verify": "npm test && npm run build && npm run check:bundle && npm run build:standalone && npm run test:e2e"
+  },
+  "dependencies": {
+    "@fontsource/pixelify-sans": "5.3.1",
+    "phaser": "3.90.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "26.6.12",
+    "typescript": "7.1.2",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
+  }
+}
