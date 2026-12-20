@@ -2,11 +2,20 @@ import { requestDef } from '../data/requests.ts';
 import { stageDef } from '../data/stages.ts';
 import { WEATHER } from '../data/weather.ts';
 import { weatherNow } from '../sim/weather.ts';
+import type { City } from '../sim/City.ts';
 import { SPEEDS } from '../sim/SimClock.ts';
+import { clamp } from '../sim/state.ts';
 import { duration, h, icon, money, num, signed } from './dom.ts';
 import type { DrawerId, Ui } from './Ui.ts';
 
 interface Chip { el: HTMLElement; main: HTMLElement; sub: HTMLElement | null; pic: HTMLElement }
+
+/** How close all goals of a challenge are together. Never shows 100 before the last one is met. */
+export const challengePercent = (city: City): number => {
+  const goals = city.challengeProgress();
+  const share = goals.reduce((n, g) => n + clamp(g.value / g.target, 0, 1), 0) / Math.max(1, goals.length);
+  return Math.min(99, Math.floor(share * 100));
+};
 
 /** Top bar: money, people and supplies, plus the clock and speed control. */
 export class Hud {
@@ -105,7 +114,7 @@ export class Hud {
       text('wish', this.wishText, wish.title);
       text('wish-time', this.wishTime, duration(s.request.hours));
     }
-    text('stage', this.stage, `${s.name} · ${stageDef(s.stage).name}`);
+    text('stage', this.stage, `${s.name} · ${city.challenge ? (s.finished ? 'Done' : `${challengePercent(city)}%`) : stageDef(s.stage).name}`);
     this.set('speed', clock.paused ? 'p' : String(clock.speed), (v) => {
       this.speed.forEach((b, i) => {
         const on = i === 0 ? v === 'p' : v === String(SPEEDS[i - 1]);

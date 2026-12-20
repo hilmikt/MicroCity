@@ -43,39 +43,37 @@ for (const [width, height] of SIZES) {
       if (body?.offsetParent && body.scrollWidth > body.clientWidth + 1) bad.push('panel scrolls sideways');
       return bad;
     });
-    expect(await audit(), 'city view').toEqual([]);
+    await expect.poll(audit, { message: 'city view', timeout: 5000 }).toEqual([]);
     for (const panel of ['build', 'economy', 'research', 'missions', 'overview'] as const) {
       await page.evaluate((p) => window.microcity.ui.show(p), panel);
-      await page.waitForTimeout(250);
-      expect(await audit(), panel).toEqual([]);
+      await expect.poll(audit, { message: panel, timeout: 5000 }).toEqual([]);
     }
     for (const tab of ['combos', 'achievements', 'missions']) {
       await page.evaluate((t) => { const { ui } = window.microcity; ui.tab.missions = t; ui.show('missions'); }, tab);
-      expect(await audit(), tab).toEqual([]);
+      await expect.poll(audit, { message: tab, timeout: 5000 }).toEqual([]);
     }
     await page.evaluate(() => { const { ui } = window.microcity; ui.tab.build = 'landmark'; ui.show('build'); });
-    await page.waitForTimeout(250);
-    expect(await audit(), 'landmarks').toEqual([]);
+    await expect.poll(audit, { message: 'landmarks', timeout: 5000 }).toEqual([]);
     await page.evaluate(() => { const { ui } = window.microcity; ui.tab.build = 'residential'; ui.close(); ui.requestTapped(); });
-    await page.waitForTimeout(250);
-    expect(await audit(), 'request').toEqual([]);
+    await expect.poll(audit, { message: 'request', timeout: 5000 }).toEqual([]);
     await page.evaluate(() => { const { ui, game } = window.microcity; ui.close(); const b = game.city?.state.buildings[1]; if (b) ui.buildingTapped(b); });
-    await page.waitForTimeout(250);
-    expect(await audit(), 'building').toEqual([]);
+    await expect.poll(audit, { message: 'building', timeout: 5000 }).toEqual([]);
     await page.evaluate(() => { const { ui, game } = window.microcity; ui.close(); const b = game.city?.state.buildings.find((o) => o.def === 'founders_statue'); if (b) ui.buildingTapped(b); });
-    await page.waitForTimeout(250);
-    expect(await audit(), 'landmark').toEqual([]);
+    await expect.poll(audit, { message: 'landmark', timeout: 5000 }).toEqual([]);
     await page.evaluate(() => { const { ui } = window.microcity; ui.close(); ui.show('build'); });
     await page.locator(id('card-small_house')).click();
-    expect(await audit(), 'placing').toEqual([]);
+    await expect.poll(audit, { message: 'placing', timeout: 5000 }).toEqual([]);
     await page.evaluate(() => { const { ui, game } = window.microcity; game.setMode({ kind: 'road' }); ui.close(); });
-    expect(await audit(), 'roads').toEqual([]);
+    await expect.poll(audit, { message: 'roads', timeout: 5000 }).toEqual([]);
     await page.evaluate(() => { const { ui, game } = window.microcity; game.setMode({ kind: 'view' }); ui.dialogs.pause(); });
-    for (const step of ['pause', 'settings', 'help', 'newCity', 'menu'] as const) {
+    for (const step of ['pause', 'settings', 'help', 'newCity', 'daily', 'legacy', 'menu'] as const) {
       await page.evaluate((s) => { const d = window.microcity.ui.dialogs; if (s !== 'pause' && s !== 'menu') d[s](); else if (s === 'menu') window.microcity.game.showMenu(); }, step);
-      await page.waitForTimeout(250);
-      expect(await audit(), step).toEqual([]);
+      await expect.poll(audit, { message: step, timeout: 5000 }).toEqual([]);
     }
+    await page.evaluate(() => { const { game, ui } = window.microcity; game.startChallenge('2026-12-20'); ui.show('missions'); });
+    await expect.poll(audit, { message: 'challenge goals', timeout: 5000 }).toEqual([]);
+    await page.evaluate(() => { const { game, ui } = window.microcity; ui.close(); if (game.city?.challenge) ui.dialogs.challengeDone(game.city.challenge, 2); });
+    await expect.poll(audit, { message: 'challenge done', timeout: 5000 }).toEqual([]);
   });
 }
 

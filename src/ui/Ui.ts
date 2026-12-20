@@ -238,6 +238,14 @@ export class Ui implements GameView {
       case 'relief': this.dialogs.relief(e.amount); break;
       case 'stage': this.dialogs.stage(stageDef(e.stage)); break;
       case 'finished': this.dialogs.finished(); break;
+      case 'challenge': this.dialogs.challengeDone(e.challenge, e.stars); break;
+      case 'day': {
+        const c = this.game.city?.challenge;
+        if (!c || this.game.city?.state.finished) break;
+        if (e.day === c.days[0] + 1) toast('Now playing for two stars', 'info', 'star');
+        else if (e.day === c.days[1] + 1) toast('One star is still yours. Take all the time you need', 'info', 'star');
+        break;
+      }
       case 'event': this.dialogs.event(); break;
       case 'finance':
         if (e.status === 'warning') toast('Money is running low. Check Economy.', 'bad', 'warn');

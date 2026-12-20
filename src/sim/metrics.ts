@@ -1,4 +1,6 @@
 import { BRIDGE_MAINTENANCE, LEVELS, ROAD_MAINTENANCE, buildingDef } from '../data/buildings.ts';
+import { twistDef } from '../data/challenges.ts';
+import { perkEffect } from '../data/legacy.ts';
 import { mapDef } from '../data/maps.ts';
 import { researchDef } from '../data/research.ts';
 import { WEATHER } from '../data/weather.ts';
@@ -70,7 +72,7 @@ export interface Metrics {
   techPerDay: number;
 }
 
-/** Everything that changes a rate for the whole city: research, events, weather, the map and landmarks. */
+/** Everything that changes a rate for the whole city: research, events, weather, the map, landmarks, legacy and the twist of the day. */
 export function modifier(state: CityState, grid: Grid, key: ModifierKey): number {
   const additive = key === 'happiness';
   let v = additive ? 0 : 1;
@@ -80,6 +82,8 @@ export function modifier(state: CityState, grid: Grid, key: ModifierKey): number
   apply(WEATHER[weatherNow(state)].effects[key]);
   apply(mapDef(state.map).effects[key]);
   apply(grid.boosts.get(key));
+  apply(perkEffect(state.legacy, key));
+  if (state.challenge) apply(twistDef(state.challenge.twist)?.effects[key]);
   return v;
 }
 

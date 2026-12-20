@@ -4,7 +4,9 @@ import { TOWN_HALL } from '../data/buildings.ts';
 import { FIRST_REQUEST_HOUR } from '../data/requests.ts';
 import type { ModifierKey, Stage } from '../data/types.ts';
 
-export const SAVE_VERSION = 3;
+import type { Perks } from '../data/legacy.ts';
+
+export const SAVE_VERSION = 4;
 
 export const STARTING_TREASURY = 10_000;
 export const TICKS_PER_HOUR = 20;
@@ -114,7 +116,14 @@ export interface CityState {
   foodPrice: number;
   goodsPrice: number;
   stage: Stage;
+  /** Every goal is reached: the last stage, or the goals of a challenge. */
   finished: boolean;
+  /** Medals for this city were paid out. */
+  rewarded: boolean;
+  /** Bonuses from earlier cities, fixed when the city is founded. */
+  legacy: Perks;
+  /** Set when this is a challenge and not the player's own city. */
+  challenge: { id: string; date: string; twist: string } | null;
   buildings: Building[];
   nextId: number;
   roads: number[];
@@ -170,6 +179,9 @@ export function createState(name: string, seed: number, map: MapId = DEFAULT_MAP
     goodsPrice: 1,
     stage: 1,
     finished: false,
+    rewarded: false,
+    legacy: {},
+    challenge: null,
     buildings: [{
       id: 1, def: TOWN_HALL, x: TOWN_HALL_POS.x, y: TOWN_HALL_POS.y, rot: 0, level: 1,
       status: 'active', left: 0, total: 0, invested: 0, pending: 0, off: false,

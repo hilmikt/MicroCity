@@ -2,6 +2,7 @@ import { STAGES, stageDef } from '../../data/stages.ts';
 import { CLIMATES, SEASON_NAMES, WEATHER } from '../../data/weather.ts';
 import { climateOf, seasonOn, weatherNow } from '../../sim/weather.ts';
 import type { ModifierKey } from '../../data/types.ts';
+import { perkLines } from '../../meta/profile.ts';
 import type { City } from '../../sim/City.ts';
 import type { HappinessKey, Metrics } from '../../sim/metrics.ts';
 import type { Modifier } from '../../sim/state.ts';
@@ -55,6 +56,7 @@ export function overview(ui: Ui): Panel {
       const s = city.state;
       const m = city.metrics;
       const here = stageDef(s.stage);
+      const legacy = perkLines(s.legacy);
       const next = STAGES[s.stage];
       const a = m.happinessAdjust;
       const extras = ([['Taxes', a.tax], ['Pollution', a.pollution], ['Money troubles', a.finance], ['Buses', a.transit], ['City effects', a.other]] as const).filter(([, v]) => Math.round(v) !== 0);
@@ -63,8 +65,8 @@ export function overview(ui: Ui): Panel {
         h('div', { class: 'banner' }, icon('city', 3), h('div', {}, h('b', {}, `${s.name}, ${here.name}`), h('small', {}, here.tagline))),
         h('p', { class: 'sky-line' }, icon(WEATHER[weatherNow(s)].icon), h('span', {}, h('b', {}, `${CLIMATES[climateOf(s)].seasons ? `${SEASON_NAMES[seasonOn(city.day)]}. ` : ''}${WEATHER[weatherNow(s)].name}`), h('small', {}, WEATHER[weatherNow(s)].note))),
         h('p', { class: 'place-line' }, icon('land'), h('span', {}, h('b', {}, city.map.name), h('small', {}, `${city.map.good}. ${city.map.bad}.`))),
-        h('h3', {}, s.finished ? 'All goals reached' : next ? `To become a ${next.name}` : 'To complete your Metropolis'),
-        s.finished
+        h('h3', {}, s.finished && !s.challenge ? 'All goals reached' : next ? `To become a ${next.name}` : 'To complete your Metropolis'),
+        s.finished && !s.challenge
           ? h('p', { class: 'note' }, 'You have finished every stage. Keep building for as long as you like.')
           : h('div', { class: 'goals' }, city.stageProgress().map((r) => h('div', { class: `goal ${r.met ? 'met' : ''}` },
             r.met ? icon('check', 1) : h('span', { class: 'dot' }), h('span', {}, r.label), h('b', {}, `${show(r.unit, r.value)} / ${show(r.unit, r.target)}`), bar(r.value / r.target, r.met ? 'good' : 'gold')))),
@@ -76,6 +78,8 @@ export function overview(ui: Ui): Panel {
         h('div', { class: 'stats' },
           stat('home', 'Homes filled', `${num(s.population)} of ${num(m.housing)}`), stat('work', 'Workers', num(m.workforce)), stat('factory', 'Jobs', num(m.jobs)),
           stat('flask', 'Education', percent(m.services.education)), stat('food', 'Food stored', `${num(s.food)} of ${num(m.food.storage)}`), stat('coin', 'Daily profit', signed(m.net))),
+        legacy.length ? h('h3', {}, 'Your legacy') : null,
+        legacy.length ? h('div', { class: 'chips' }, legacy.map((t) => h('span', { class: 'plus' }, t))) : null,
         s.modifiers.length ? h('h3', {}, 'Happening now') : null,
         s.modifiers.length ? h('div', { class: 'chips' }, s.modifiers.map(modifierChip)) : null,
       ];

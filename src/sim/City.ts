@@ -1,4 +1,5 @@
 import { BRIDGE_COST, BUILDINGS, MAX_LEVEL, ROAD_COST, buildingDef, levelCost, levelStage } from '../data/buildings.ts';
+import { challengeDef, isBanned, starsFor, type ChallengeDef } from '../data/challenges.ts';
 import { COMBO_REWARD, COMBO_TECH, comboDef, type ComboDef } from '../data/combos.ts';
 import { EVENTS, EVENT_BUDGET, eventDef } from '../data/events.ts';
 import { ACHIEVEMENTS, MISSIONS, missionDef, type AchievementDef, type GoalView, type MissionDef } from '../data/missions.ts';
@@ -28,6 +29,7 @@ export type CityEvent =
   | { type: 'zone'; zone: ZoneDef }
   | { type: 'stage'; stage: Stage }
   | { type: 'finished' }
+  | { type: 'challenge'; challenge: ChallengeDef; stars: 1 | 2 | 3 }
   | { type: 'mission'; mission: MissionDef }
   | { type: 'achievement'; achievement: AchievementDef }
   | { type: 'research'; research: ResearchDef }
@@ -74,6 +76,9 @@ export class City {
   get hour(): number { return (this.state.tick % TICKS_PER_DAY) / TICKS_PER_HOUR; }
   private get totalHours(): number { return Math.floor(this.state.tick / TICKS_PER_HOUR); }
   get map(): WorldMap { return mapDef(this.state.map); }
+  /** The rules of the day when this city is a challenge. */
+  get challenge(): ChallengeDef | undefined { return this.state.challenge ? challengeDef(this.state.challenge.id) : undefined; }
+  get maxTax(): number { return this.challenge?.maxTax ?? TAX_MAX; }
   /** Everything that changes a rate for the whole city, multiplied together. Points for `happiness`. */
   modifier(key: ModifierKey): number { return modifier(this.state, this.grid, key); }
 
@@ -227,7 +232,7 @@ export class City {
   }
 
   setTax(rate: number): void {
-    this.state.taxRate = clamp(Math.round(rate * 100) / 100, TAX_MIN, TAX_MAX);
+    this.state.taxRate = clamp(Math.round(rate * 100) / 100, TAX_MIN, this.maxTax);
     this.refresh();
   }
 
@@ -259,6 +264,7 @@ export class City {
 
   isUnlocked(def: BuildingDef): boolean { return !def.unique && this.lockReason(def) === null; }
   lockReason(def: BuildingDef): string | null {
+    if (this.challenge && isBanned(this.challenge, def)) return 'Not allowed in this challenge';
     if (def.landmark && this.state.buildings.some((b) => b.def === def.id)) return 'Already in your city. Tap it to build the next phase';
     if (this.state.stage < def.stage) return `Unlocks at the ${stageDef(def.stage).name} stage`;
     if (def.research && !this.state.research.includes(def.research)) return `Needs research: ${researchDef(def.research).name}`;
@@ -436,6 +442,7 @@ export class City {
   canUnlockZone(id: number): Result {
     const z = zoneOf(this.state.map, id);
     if (this.state.zones.includes(id)) return no('You already own this land.');
+    if (this.challenge?.noLand) return no('This challenge is played without new land.');
     if (!zoneNeighbours(id).some((n) => this.state.zones.includes(n))) return no('Unlock a neighbouring area first.');
     if (this.state.stage < z.stage) return no(`Available at the ${stageDef(z.stage).name} stage.`);
     return OK;
@@ -488,6 +495,7 @@ export class City {
 
   /** Missions on offer: everything unclaimed for the current stage, ready ones first. */
   openMissions(): { def: MissionDef; value: number; done: boolean }[] {
+    if (this.state.challenge) return [];
     const v = this.goalView();
     return MISSIONS
       .filter((d) => d.stage <= this.state.stage && !this.state.missionsClaimed.includes(d.id))
@@ -516,15 +524,31 @@ export class City {
     });
   }
 
+  /** How far a challenge has come. Empty for a normal city. */
+  challengeProgress(): { label: string; unit: string; target: number; value: number; met: boolean }[] {
+    return (this.challenge?.goals ?? []).map((g) => {
+      const value = g.value(this.state, this.metrics);
+      return { label: g.label, unit: g.unit, target: g.target, value, met: value >= g.target };
+    });
+  }
+
   private checkGoals(): void {
     const s = this.state;
-    const v = this.goalView();
-    for (const d of MISSIONS) {
-      if (d.stage > s.stage || s.missionsDone.includes(d.id)) continue;
-      if (d.progress(v) >= d.target) { s.missionsDone.push(d.id); this.emit({ type: 'mission', mission: d }); }
-    }
-    for (const a of ACHIEVEMENTS) {
-      if (!s.achievements.includes(a.id) && a.earned(v)) { s.achievements.push(a.id); this.emit({ type: 'achievement', achievement: a }); }
+    const rules = this.challenge;
+    if (rules) {
+      if (!s.finished && this.challengeProgress().every((g) => g.met)) {
+        s.finished = true;
+        this.emit({ type: 'challenge', challenge: rules, stars: starsFor(rules, this.day) });
+      }
+    } else if (!s.challenge) {
+      const v = this.goalView();
+      for (const d of MISSIONS) {
+        if (d.stage > s.stage || s.missionsDone.includes(d.id)) continue;
+        if (d.progress(v) >= d.target) { s.missionsDone.push(d.id); this.emit({ type: 'mission', mission: d }); }
+      }
+      for (const a of ACHIEVEMENTS) {
+        if (!s.achievements.includes(a.id) && a.earned(v)) { s.achievements.push(a.id); this.emit({ type: 'achievement', achievement: a }); }
+      }
     }
     if (!this.stageProgress().every((r) => r.met)) return;
     if (s.stage < STAGES.length) {
@@ -533,7 +557,7 @@ export class City {
       if (hall) hall.level = Math.min(MAX_LEVEL, s.stage);
       this.layoutChanged();
       this.emit({ type: 'stage', stage: s.stage });
-    } else if (!s.finished) {
+    } else if (!s.finished && !s.challenge) {
       s.finished = true;
       this.emit({ type: 'finished' });
     }

@@ -4,7 +4,7 @@ import type { BuildingDef } from '../../src/data/types.ts';
 import type { MapId } from '../../src/data/maps.ts';
 import { MAP_SIZE, inBounds, tileIndex, zoneIdAt } from '../../src/data/world.ts';
 import { City } from '../../src/sim/City.ts';
-import { TICKS_PER_HOUR, createState } from '../../src/sim/state.ts';
+import { TICKS_PER_HOUR, createState, type CityState } from '../../src/sim/state.ts';
 import { edgeTiles, footprint } from '../../src/sim/grid.ts';
 
 export interface Strategy {
@@ -20,6 +20,10 @@ export interface Strategy {
   landmarks?: boolean;
   /** Rebuilds whole blocks once rich, the way an experienced player does late in the game. */
   renews?: boolean;
+  /** Plays this state instead of founding a city. */
+  state?: CityState;
+  /** Id of a challenge whose special goal it should work towards. */
+  aim?: string;
 }
 
 const ROAD_ROWS = [11, 7, 15, 3, 19];
@@ -43,7 +47,7 @@ export class Bot {
 
   constructor(strategy: Strategy, seed = 1) {
     this.strategy = strategy;
-    this.city = new City(createState('Botville', seed, strategy.map));
+    this.city = new City(strategy.state ?? createState('Botville', seed, strategy.map));
     this.city.setTax(strategy.tax);
     this.city.on((e) => {
       if (e.type === 'stage') this.milestones[`stage${e.stage}`] = this.city.day;
@@ -75,8 +79,66 @@ export class Bot {
     if (next) c.research(next.id);
     if (this.strategy.renews && s.stage >= 3 && s.treasury > 1_000_000) this.mayor = true;
     if (this.strategy.landmarks) this.monument();
+    if (this.strategy.aim && this.work(this.strategy.aim)) return;
     if (this.mayor) this.renewBlock();
     else for (let i = 0; i < 12; i++) if (!this.improve()) break;
+  }
+
+  /** Goals that a growing city does not reach by itself. Returns true when the rest should wait. */
+  private work(aim: string): boolean {
+    const c = this.city;
+    const s = c.state;
+    const m = c.metrics;
+    const spare = s.treasury - 800;
+    const buy = (id: string): boolean => c.isUnlocked(buildingDef(id)) && c.priceOf(buildingDef(id)) < spare && (this.place(buildingDef(id)) || this.extendRoad() || this.expand());
+    const count = (id: string): number => s.buildings.filter((b) => b.def === id).length;
+    const safe = m.water.coverage > 0.95 && m.food.coverage > 0.95 && m.power.coverage > 0.95;
+    switch (aim) {
+      case 'garden_town':
+        if (s.population > 40 && m.net > 50 && count('small_park') < 10) buy('small_park');
+        return false;
+      case 'bridge_builder':
+        if (s.population <= 50 || c.grid.bridges >= 12 || spare < 300) return false;
+        for (let y = 0; y < MAP_SIZE; y++) for (let x = 0; x < MAP_SIZE; x++) {
+          if (c.map.terrain[tileIndex(x, y)] !== 'water' || !c.canRoad(x, y).ok || !edgeTiles(x, y, 1, 1).some((t) => c.grid.network[t])) continue;
+          c.buildRoads([{ x, y }]);
+          return false;
+        }
+        return false;
+      case 'first_monument': {
+        const b = s.buildings.find((o) => o.def === 'founders_statue');
+        if (!b && s.population > 40) buy('founders_statue');
+        else if (b && c.canUpgrade(b).ok && c.upgradeCost(b) < spare) c.upgrade(b.id);
+        return false;
+      }
+      case 'bread_basket':
+        // Saves up for a Dairy Farm or two once the town can pay for them.
+        if (s.population < 130 || !safe || m.food.production >= 600 || s.buildings.some((b) => b.def === 'dairy_farm' && b.status === 'building')) return false;
+        buy('dairy_farm');
+        return true;
+      // Everybody has room and work: stop growing and wait for the mood or the money.
+      case 'happy_days':
+        if (s.population < 155 || !safe) return false;
+        if (m.services.health < 0.9 && !s.buildings.some((b) => b.def === 'clinic')) buy('clinic');
+        else if (m.services.sanitation < 0.9 && !s.buildings.some((b) => b.def === 'sanitation_depot')) buy('sanitation_depot');
+        else if (m.services.recreation < 0.95) buy('small_park');
+        else if (m.employment < 0.85 && m.net > 200) buy('grocery_store');
+        return true;
+      case 'main_street':
+        return s.population > 60 && safe && m.customers.capacity < m.customers.demand * 0.95 && m.employment > 0.4 ? buy('general_store') || buy('grocery_store') : false;
+      case 'good_neighbours':
+        // Looks for a spot where something affordable completes a new combo.
+        if (s.population > 50 && safe) for (const id of ['grocery_store', 'small_park', 'small_house', 'general_store', 'restaurant', 'sawmill', 'brick_factory', 'clinic']) {
+          const def = buildingDef(id);
+          if (!c.isUnlocked(def) || c.priceOf(def) > spare) continue;
+          for (let t = 0; t < MAP_SIZE * MAP_SIZE; t++) {
+            const [x, y] = [t % MAP_SIZE, Math.floor(t / MAP_SIZE)];
+            if (c.canPlace(def, x, y, 0).ok && c.combosAt(def, x, y, 0).some((o) => !s.combos.includes(o.id))) return c.build(id, x, y, 0).ok;
+          }
+        }
+        return false;
+      default: return false;
+    }
   }
 
   private monument(): void {

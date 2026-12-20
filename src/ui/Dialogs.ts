@@ -1,9 +1,13 @@
 import { BUILDINGS, portrait } from '../data/buildings.ts';
+import type { ChallengeDef } from '../data/challenges.ts';
 import { eventDef } from '../data/events.ts';
+import { CITY_MEDALS, NEW_MAP_MEDALS, PERKS, PERK_LEVELS } from '../data/legacy.ts';
 import { DEFAULT_MAP, MAPS, mapDef, type MapId } from '../data/maps.ts';
 import { STAGES, type StageDef } from '../data/stages.ts';
+import { dailyFor, dateKey, longDate, openDates, shortDate } from '../meta/daily.ts';
+import { perkLines, perkPrice } from '../meta/profile.ts';
 import type { LoadResult } from '../platform/SaveManager.ts';
-import { button, h, icon, price } from './dom.ts';
+import { button, h, icon, num, price, starRow } from './dom.ts';
 import type { Ui } from './Ui.ts';
 
 interface Dialog {
@@ -98,13 +102,18 @@ export class Dialogs {
     const city = game.city;
     const play = city ? button(h('span', {}, h('b', {}, 'Continue'), h('small', {}, `${city.state.name}, day ${city.day}`)), () => game.enterCity(), { class: 'green big', icon: 'play', id: 'continue' }) : null;
     if (play) play.dataset['focus'] = '1';
+    const today = dailyFor(dateKey(new Date()));
+    const won = game.profile.stars[today.date] ?? 0;
+    const { medals } = game.profile;
     this.open('menu', 'main-menu', 'Main menu', null,
       h('h1', { class: 'logo' }, 'MicroCity'),
       h('p', { class: 'tagline' }, 'Small plots. Big plans.'),
       h('div', { class: 'menu-buttons' }, play,
         button('New City', () => this.newCity(), { class: city ? 'blue big' : 'green big', icon: 'build', id: 'new-city' }),
-        button('How to Play', () => this.help(), { class: 'blue big', icon: 'scroll', id: 'help' }),
-        button('Settings', () => this.settings(), { class: 'blue big', icon: 'gear', id: 'settings' })),
+        button([h('span', {}, h('b', {}, 'Daily Challenge'), h('small', {}, today.challenge.name)), won ? starRow(won) : null], () => this.daily(), { class: 'gold big', icon: 'sun', id: 'daily' }),
+        button([h('span', {}, 'Legacy'), medals ? h('span', { class: 'badge' }, String(medals)) : null], () => this.legacy(), { class: 'blue big third', icon: 'trophy', id: 'legacy' }),
+        button('Help', () => this.help(), { class: 'blue big third', icon: 'scroll', id: 'help', label: 'How to play' }),
+        button('Settings', () => this.settings(), { class: 'blue big third', icon: 'gear', id: 'settings' })),
       game.platform.persistent ? null : h('p', { class: 'hint' }, 'Progress is kept only while this page is open.'));
   }
 
@@ -121,8 +130,10 @@ export class Dialogs {
       for (const b of choices.children) b.setAttribute('aria-checked', String((b as HTMLElement).dataset['map'] === id));
       about.replaceChildren(
         h('b', {}, m.name, h('span', { class: `level ${m.difficulty.toLowerCase()}` }, m.difficulty)), h('p', {}, m.blurb),
-        h('small', {}, icon('check', 1), m.good), h('small', {}, icon('warn', 1), m.bad));
+        h('small', {}, icon('check', 1), m.good), h('small', {}, icon('warn', 1), m.bad),
+        ...(game.profile.maps.includes(id) ? [h('small', {}, icon('trophy', 1), 'You have finished a city here')] : []));
     };
+    const perks = perkLines(game.profile.perks);
     pick(map);
     const input = h('input', { type: 'text', maxlength: 18, value: name, 'aria-label': 'City name', autocomplete: 'off', spellcheck: 'false', 'data-id': 'city-name' });
     const start = (): void => game.newCity(input.value.trim().slice(0, 18) || name, map);
@@ -131,12 +142,100 @@ export class Dialogs {
     const go = button('Found the City', start, { class: 'green', icon: 'check', id: 'found' });
     go.dataset['focus'] = '1';
     this.open('new', 'dialog-new', 'New city', () => this.close(),
-      this.heading('home', 'New City'),
+      this.heading('home', perks.length ? 'New City+' : 'New City'),
       game.city ? h('p', { class: 'caution' }, icon('warn', 1), h('span', {}, `This replaces ${game.city.state.name}. It cannot be undone.`)) : null,
       h('label', { class: 'field' }, h('span', {}, 'What will you call it?'), h('span', { class: 'field-row' }, input, button('', suggest, { icon: 'rotate', class: 'square blue', label: 'Suggest another name' }))),
       h('div', { class: 'field' }, h('span', {}, 'Where will it stand?'), choices),
       about,
+      perks.length ? h('p', { class: 'tip legacy-line' }, icon('trophy', 1), h('span', {}, `Your legacy: ${perks.join(', ')}.`)) : null,
       this.footer(button('Back', () => this.close(), { class: 'grey' }), go));
+  }
+
+  // ---- Daily challenge and legacy ---------------------------------------------
+
+  /** Today's challenge, with the last days to catch up on. */
+  daily(picked?: string): void {
+    const { game } = this.ui;
+    const dates = openDates(dateKey(new Date()));
+    const running = game.trial?.state.finished === false ? game.trial : null;
+    const runDate = running?.state.challenge?.date;
+    const body = h('div', { class: 'daily' });
+    const foot = h('div', { class: 'row-buttons' });
+    const days = h('div', { class: 'dates', role: 'radiogroup', 'aria-label': 'Day' }, dates.map((d, i) =>
+      h('button', { type: 'button', role: 'radio', class: 'date', 'data-id': `date-${i}`, 'data-date': d, onclick: () => pick(d) }, h('b', {}, i === 0 ? 'Today' : shortDate(d).split(',')[0] ?? ''), starRow(game.profile.stars[d] ?? 0))));
+    const pick = (date: string): void => {
+      const { challenge: c, twist } = dailyFor(date);
+      for (const b of days.children) b.setAttribute('aria-checked', String((b as HTMLElement).dataset['date'] === date));
+      const best = game.profile.stars[date] ?? 0;
+      const show = (g: ChallengeDef['goals'][number]): string => (g.unit === 'money' ? price(g.target) : g.unit === 'percent' ? `${g.target}%` : num(g.target));
+      const line = (pic: string, text: string): HTMLElement => h('small', {}, icon(pic, 1), h('span', {}, text));
+      body.replaceChildren(
+        h('div', { class: 'daily-head' }, this.ui.mapPicture(c.map, 96, 54), h('div', {}, h('small', {}, longDate(date)), h('b', {}, c.name))),
+        h('p', {}, c.blurb),
+        h('div', { class: 'map-about' }, h('b', {}, 'Reach'), ...c.goals.map((g) => line('check', `${g.label}: ${show(g)}`)),
+          h('b', {}, 'Rules'), ...c.rules.map((r) => line('scroll', r)), line(twist.icon, `Bonus of the day: ${twist.text}`)),
+        h('div', { class: 'star-table' }, starRow(3), h('span', {}, `by day ${c.days[0]}`), starRow(2), h('span', {}, `by day ${c.days[1]}`), starRow(1), h('span', {}, 'any time. You cannot lose')));
+      const start = (): void => game.startChallenge(date);
+      const go = runDate === date
+        ? button('Continue', () => game.enterCity(running), { class: 'green', icon: 'play', id: 'daily-go' })
+        : button(best ? 'Play Again' : 'Start', start, { class: 'green', icon: 'play', id: 'daily-go' });
+      foot.replaceChildren(button('Back', () => this.close(), { class: 'grey', id: 'daily-back' }),
+        runDate === date ? button('Start Over', start, { class: 'grey', icon: 'rotate', id: 'daily-restart' }) : '', go);
+      const replaces = running && runDate !== date;
+      warning.hidden = !replaces;
+    };
+    const warning = h('p', { class: 'caution' }, icon('warn', 1), h('span', {}, `Starting this ends your open challenge, ${running?.state.name ?? ''}.`));
+    this.open('daily', 'tall', 'Daily challenge', () => this.close(),
+      this.heading('sun', 'Daily Challenge'), h('div', { class: 'daily scroll', tabindex: 0 }, days, warning, body), foot);
+    pick(picked ?? (runDate && dates.includes(runDate) ? runDate : dates[0] as string));
+    foot.querySelector<HTMLElement>('[data-id=daily-go]')?.focus({ preventScroll: true });
+  }
+
+  challengeDone(c: ChallengeDef, stars: number): void {
+    const { lastMedals } = this.ui.game;
+    this.later(() => {
+      const city = this.ui.game.city;
+      if (!city) return;
+      const stay = (): void => { this.close(); this.ui.game.celebrate(8); };
+      this.open('challenge', 'celebrate', 'Challenge complete', stay,
+        h('div', { class: 'ribbon' }, h('h2', {}, 'Challenge Complete!')),
+        h('div', { class: 'big-stars' }, starRow(stars, 3)),
+        h('p', {}, `${c.name} took you ${city.day} ${city.day === 1 ? 'day' : 'days'}.${stars < 3 ? ` Finish by day ${c.days[stars === 1 ? 1 : 0]} for another star.` : ' Nobody does it better.'}`),
+        h('p', { class: 'tip' }, icon('trophy', 1), h('span', {}, lastMedals ? `+${lastMedals} ${lastMedals === 1 ? 'medal' : 'medals'} for your legacy. A new challenge opens every day.` : 'You already have the medals for this result.')),
+        this.footer(button('Keep Playing', stay, { class: 'grey', id: 'challenge-stay' }), button('Main Menu', () => this.ui.game.showMenu(), { class: 'green', icon: 'home', id: 'challenge-menu' })));
+    });
+  }
+
+  /** Where medals turn into permanent bonuses. */
+  legacy(): void {
+    const { game } = this.ui;
+    const p = game.profile;
+    const purse = h('b', {});
+    const rows = h('div', { class: 'rows scroll', tabindex: 0 });
+    const draw = (): void => {
+      purse.textContent = String(p.medals);
+      rows.replaceChildren(...PERKS.map((perk) => {
+        const level = p.perks[perk.id] ?? 0;
+        const cost = perkPrice(p, perk.id);
+        const buy = (): void => {
+          if (!game.buyPerk(perk.id)) { this.ui.toast(`You need ${cost} medals for this`, 'bad', 'trophy'); return; }
+          draw();
+          rows.querySelector<HTMLElement>(`[data-id=perk-${perk.id}]`)?.focus({ preventScroll: true });
+        };
+        return h('div', { class: `row ${level ? 'done' : ''}` }, icon(perk.icon),
+          h('span', { class: 'row-text' }, h('b', {}, perk.name, h('span', { class: 'pips', role: 'img', 'aria-label': `Level ${level} of ${PERK_LEVELS}` }, perk.levels.map((_, i) => h('i', { class: i < level ? 'on' : '' })))),
+            level ? h('small', {}, perk.levels[level - 1]) : null,
+            cost === null ? null : h('small', { class: 'dim' }, `${level ? 'Next: ' : ''}${perk.levels[level]}`)),
+          cost === null ? icon('check') : button(String(cost), buy, { class: 'green', icon: 'trophy', id: `perk-${perk.id}`, label: `Improve ${perk.name} for ${cost} medals`, disabled: p.medals < cost }));
+      }));
+    };
+    draw();
+    const done = button('Done', () => this.close(), { class: 'green', icon: 'check', id: 'legacy-done' });
+    done.dataset['focus'] = '1';
+    this.open('legacy', 'tall', 'Legacy', () => { this.close(); },
+      h('header', {}, icon('trophy', 3), h('h2', {}, 'Legacy'), h('span', { class: 'purse' }, icon('trophy', 1), purse)),
+      h('p', { class: 'hint' }, `Bonuses for every city you found from now on. Earn medals with daily stars (1 each) and finished cities (${CITY_MEDALS}, and ${NEW_MAP_MEDALS} more on a new map).`),
+      rows, this.footer(done));
   }
 
   pause(): void {
@@ -192,6 +291,8 @@ export class Dialogs {
         tip('chat', 'Listen to people', 'A heart over a home is a wish. Grant it for a reward, or leave it. There is no penalty.'),
         tip('star', 'Landmarks', 'Built in three phases. A finished one helps the whole city for good, and there is only one of each.'),
         tip('water', 'Bridges', 'Drag a road across water to build a bridge. It costs more, but opens new land.'),
+        tip('sun', 'Daily Challenge', 'A short game with its own rules, new every day. The last seven days stay open, so you never miss out.'),
+        tip('trophy', 'Legacy', 'Stars and finished cities earn medals. Spend them on bonuses that help every new city.'),
         tip('flask', 'Research and land', 'Spend tech points on upgrades and buy land marked with a sign.'),
         tip('warn', 'In trouble?', 'Close buildings, change the tax rate or take a loan. The council helps out if the city stays in debt.'),
         tip('build', 'Keyboard', 'Arrows move, + and - zoom, Space stops time, 1 2 3 set the speed, B opens Build, R turns a building.')),
@@ -251,6 +352,7 @@ export class Dialogs {
   }
 
   finished(): void {
+    const { lastMedals } = this.ui.game;
     this.later(() => {
       const city = this.ui.game.city;
       if (!city) return;
@@ -258,8 +360,9 @@ export class Dialogs {
       this.open('finished', 'celebrate', 'Metropolis complete', done,
         h('div', { class: 'ribbon' }, icon('trophy', 3), h('h2', {}, 'Metropolis Complete!'), icon('trophy', 3)),
         h('p', {}, `${city.state.name} took ${city.day} days to grow from a single road into a city of ${city.state.population.toLocaleString('en-US')} people.`),
-        h('p', {}, 'You have reached the last goal in the game. Your city stays open, so keep building as long as you like.'),
-        this.footer(button('Stay a While', done, { class: 'green', icon: 'city', id: 'finished-ok' })));
+        lastMedals ? h('p', { class: 'tip' }, icon('trophy', 1), h('span', {}, `+${lastMedals} medals for your legacy. Spend them, and your next city starts stronger.`)) : null,
+        h('p', {}, 'Your city stays open, so keep building as long as you like. Or try another map.'),
+        this.footer(button('Legacy', () => { this.close(); this.legacy(); }, { class: 'blue', icon: 'trophy', id: 'finished-legacy' }), button('Stay a While', done, { class: 'green', icon: 'city', id: 'finished-ok' })));
     });
   }
 

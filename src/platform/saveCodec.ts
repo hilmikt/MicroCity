@@ -1,11 +1,15 @@
 import { BUILDINGS, MAX_LEVEL, TOWN_HALL, buildingDef, hasBuildingDef } from '../data/buildings.ts';
+import { challengeDef, twistDef } from '../data/challenges.ts';
 import { comboDef } from '../data/combos.ts';
 import { eventDef } from '../data/events.ts';
 import { ACHIEVEMENTS, missionDef } from '../data/missions.ts';
 import { requestDef } from '../data/requests.ts';
 import { hasResearchDef } from '../data/research.ts';
 import type { Stage } from '../data/types.ts';
-import { DEFAULT_MAP, hasMap, mapDef } from '../data/maps.ts';
+import { PERK_LEVELS, PERKS, type Perks } from '../data/legacy.ts';
+import { dayNumber } from '../meta/daily.ts';
+import { STARS_KEPT, emptyProfile, type Profile } from '../meta/profile.ts';
+import { DEFAULT_MAP, MAPS, hasMap, mapDef } from '../data/maps.ts';
 import { MAP_SIZE, tileIndex, zoneIdAt } from '../data/world.ts';
 import { footprint } from '../sim/grid.ts';
 import { SAVE_VERSION, TAX_MAX, TAX_MIN, TICKS_PER_HOUR, clamp, createState, emptyLedger, type Building, type CityState, type DayRecord, type Modifier } from '../sim/state.ts';
@@ -22,6 +26,9 @@ export const DEFAULT_SETTINGS: Settings = { music: 0.5, sound: 0.7, dayNight: tr
 export interface SaveFile {
   settings: Settings;
   city: CityState | null;
+  /** The challenge being played, next to the player's own city. */
+  trial?: CityState | null;
+  profile?: Profile;
 }
 
 export class SaveError extends Error {}
@@ -40,6 +47,8 @@ export const MIGRATIONS: Migrations = {
   },
   // 1.1 knew a single map. Missing fields get their defaults while reading.
   2: (save) => save,
+  // 1.2 had no challenges and no legacy. Cities start without any, the profile starts empty.
+  3: (save) => save,
 };
 
 export function migrate(raw: Raw, migrations: Migrations = MIGRATIONS, target: number = SAVE_VERSION): Raw {
@@ -56,8 +65,15 @@ export function migrate(raw: Raw, migrations: Migrations = MIGRATIONS, target: n
   return save;
 }
 
+/** What decodeCity assumes for a building when a field is missing. Left out to keep saves small. */
+const BUILDING_DEFAULTS: Partial<Building> = { rot: 0, level: 1, status: 'active', left: 0, total: 0, pending: 0, off: false };
+const compact = (city: CityState | null | undefined): unknown => city && {
+  ...city,
+  buildings: city.buildings.map((b) => Object.fromEntries(Object.entries(b).filter(([k, v]) => BUILDING_DEFAULTS[k as keyof Building] !== v))),
+};
+
 export function encodeSave(file: SaveFile): string {
-  return JSON.stringify({ version: SAVE_VERSION, settings: file.settings, city: file.city }, (_, v: unknown) =>
+  return JSON.stringify({ version: SAVE_VERSION, settings: file.settings, city: compact(file.city), trial: compact(file.trial) ?? undefined, profile: file.profile }, (_, v: unknown) =>
     typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1e4) / 1e4 : v);
 }
 
@@ -83,7 +99,37 @@ export function decodeSave(text: string): SaveFile {
       weather: typeof s['weather'] === 'boolean' ? s['weather'] : DEFAULT_SETTINGS.weather,
     },
     city: raw['city'] == null ? null : decodeCity(obj(raw['city'])),
+    trial: decodeTrial(raw['trial']),
+    profile: decodeProfile(obj(raw['profile'])),
   };
+}
+
+/** A damaged challenge is dropped. It must never take the player's own city with it. */
+function decodeTrial(v: unknown): CityState | null {
+  if (v == null) return null;
+  try { const s = decodeCity(obj(v)); return s.challenge ? s : null; } catch { return null; }
+}
+function decodePerks(r: Raw): Perks {
+  const perks: Perks = {};
+  for (const p of PERKS) { const lv = int(r[p.id], 0, 0, PERK_LEVELS); if (lv > 0) perks[p.id] = lv; }
+  return perks;
+}
+function decodeProfile(r: Raw): Profile {
+  const p = emptyProfile();
+  p.medals = int(r['medals'], 0, 0, 9999);
+  p.perks = decodePerks(obj(r['perks']));
+  p.maps = MAPS.map((m) => m.id).filter((id) => list(r['maps']).includes(id));
+  p.cities = int(r['cities'], 0, 0, 1e6);
+  for (const [k, v] of Object.entries(obj(r['stars'])).filter(([k]) => dayNumber(k) !== null).sort(([a], [b]) => a.localeCompare(b)).slice(-STARS_KEPT)) {
+    const n = int(v, 0, 0, 3);
+    if (n > 0) p.stars[k] = n;
+  }
+  p.starsTotal = int(r['starsTotal'], 0, 0, 1e6);
+  return p;
+}
+function decodeChallenge(r: Raw): CityState['challenge'] {
+  const [id, date, twist] = [r['id'], r['date'], r['twist']];
+  return typeof id === 'string' && challengeDef(id) && typeof date === 'string' && dayNumber(date) !== null && typeof twist === 'string' && twistDef(twist) ? { id, date, twist } : null;
 }
 
 /** Rebuilds a city field by field, so damaged or tampered values can never reach the simulation. */
@@ -164,6 +210,9 @@ function decodeCity(c: Raw): CityState {
     goodsPrice: num(c['goodsPrice'], 1, 0.1, 5),
     stage: int(c['stage'], 1, 1, 4) as Stage,
     finished: c['finished'] === true,
+    rewarded: c['rewarded'] === true,
+    legacy: decodePerks(obj(c['legacy'])),
+    challenge: decodeChallenge(obj(c['challenge'])),
     buildings,
     nextId: Math.max(int(c['nextId'], 1, 1), ...buildings.map((b) => b.id + 1)),
     roads: [...new Set(list(c['roads']).filter(inMap))].filter((t) => !taken.has(t)),

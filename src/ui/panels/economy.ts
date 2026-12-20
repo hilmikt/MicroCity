@@ -1,5 +1,5 @@
 import type { City } from '../../sim/City.ts';
-import { TAX_MAX, TAX_MIN } from '../../sim/state.ts';
+import { TAX_MIN } from '../../sim/state.ts';
 import { button, h, icon, money, num, price, signed } from '../dom.ts';
 import type { Panel, Ui } from '../Ui.ts';
 
@@ -44,10 +44,11 @@ export function economy(ui: Ui): Panel {
         h('h3', {}, 'Tax rate'),
         h('div', { class: 'stepper' },
           button('', () => setTax(rate - 1), { icon: 'minus', class: 'square blue', label: 'Lower tax', id: 'tax-down', disabled: s.taxRate <= TAX_MIN }),
-          h('input', { type: 'range', min: TAX_MIN * 100, max: TAX_MAX * 100, step: 1, value: rate, 'aria-label': 'Tax rate in percent', 'data-id': 'tax', oninput: slide, onchange: (e: Event) => setTax(Number((e.target as HTMLInputElement).value)) }),
-          button('', () => setTax(rate + 1), { icon: 'plus', class: 'square blue', label: 'Raise tax', id: 'tax-up', disabled: s.taxRate >= TAX_MAX }),
+          h('input', { type: 'range', min: TAX_MIN * 100, max: Math.round(city.maxTax * 100), step: 1, value: rate, 'aria-label': 'Tax rate in percent', 'data-id': 'tax', oninput: slide, onchange: (e: Event) => setTax(Number((e.target as HTMLInputElement).value)) }),
+          button('', () => setTax(rate + 1), { icon: 'plus', class: 'square blue', label: 'Raise tax', id: 'tax-up', disabled: s.taxRate >= city.maxTax }),
           value),
         h('p', { class: 'note' }, mood === 0 ? 'Citizens think this is fair.' : mood > 0 ? `Low taxes add ${mood} happiness.` : `High taxes cost ${-mood} happiness.`),
+        city.challenge?.maxTax ? h('p', { class: 'note' }, `This challenge allows ${Math.round(city.maxTax * 100)}% at most.`) : null,
         h('h3', {}, 'Each day'),
         h('div', { class: 'ledger' },
           line('Taxes', m.income.tax, 'in'), line('Shops and offices', m.income.commercial, 'in'), line('Industry', m.income.industrial, 'in'), line('Farm sales', m.income.agriculture, 'in'),

@@ -120,7 +120,6 @@
 #ui .btn.red { --c: #b8452f; --d: #7a2a26; }
 #ui .btn.blue { --c: #3f75a3; --d: #284d72; }
 #ui .btn.grey { --c: #646a86; --d: #454a64; }
-#ui .btn.gold { --c: var(--gold); --d: var(--gold-d); color: var(--ink); text-shadow: none; }
 #ui .btn.square { padding: 4px; width: 48px; flex: none; }
 #ui .btn.ghost { background: transparent; box-shadow: none; }
 #ui .btn.ghost:hover { background: rgb(255 255 255 / 18%); }
@@ -286,6 +285,31 @@
 .field { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
 .field-row { display: flex; gap: 12px; padding-right: 3px; }
 #ui input[type="text"] { flex: 1; min-width: 0; height: 48px; padding: 0 12px; font-size: 20px; background: #fff; border: 3px solid var(--ink); border-radius: 0; user-select: text; -webkit-user-select: text; }
+.stars { display: inline-flex; gap: 2px; }
+.stars .off { filter: grayscale(1) brightness(0.75); opacity: 0.45; }
+.big-stars { display: flex; justify-content: center; padding: 4px; }
+.big-stars .stars { gap: 10px; }
+.main-menu .menu-buttons { display: grid; grid-template-columns: repeat(3, 1fr); }
+.main-menu .btn.big { grid-column: 1 / -1; }
+#ui .main-menu .btn.third { grid-column: auto; flex-direction: column; justify-content: center; gap: 3px; padding: 6px 4px; font-size: 16px; position: relative; }
+#ui .main-menu .btn .stars { margin-left: auto; }
+#ui .btn.gold { --c: #9c5714; --d: #6f3c0d; color: #fff; }
+.purse { margin-left: auto; display: flex; align-items: center; gap: 6px; background: #f7dd93; padding: 6px 12px; font-size: 20px; }
+.dates { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; padding: 3px; }
+#ui .date { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 52px; background: #f0dfb8; padding: 3px 1px; }
+#ui .date b { font-size: 14px; font-weight: 600; }
+#ui .date:hover { background: #f7e9c8; }
+#ui .date[aria-checked="true"] { background: #fff3c9; box-shadow: 0 0 0 4px var(--ink), 0 0 0 8px var(--gold); z-index: 1; }
+.dates .stars { gap: 0; }
+.dates .stars .ic { margin: 0 -1px; }
+.daily { display: flex; flex-direction: column; gap: 10px; }
+.daily > * { flex: none; }
+.daily.scroll { padding: 5px 6px 4px 5px; }
+.daily-head { display: flex; align-items: center; gap: 12px; }
+.daily-head .thumb { background: #bfe0ea; flex: none; }
+.daily-head b { display: block; font-size: 22px; }
+.daily .map-about { min-height: 0; }
+.star-table { display: grid; grid-template-columns: auto 1fr; gap: 5px 10px; align-items: center; }
 .maps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 9px; padding: 3px; }
 .map .thumb { max-width: 100%; height: auto !important; }
 #ui .map { display: flex; align-items: center; justify-content: center; min-height: 52px; background: #bfe0ea; }
@@ -381,6 +405,7 @@
   .layer-menu { background: linear-gradient(180deg, rgb(22 20 44 / 62%), rgb(22 20 44 / 20%) 45%, rgb(22 20 44 / 68%)); justify-content: center; padding-left: 14px; }
   .main-menu { text-align: center; }
   .main-menu .hint { text-align: center; }
+  .dates { grid-template-columns: repeat(4, 1fr); }
   #ui .logo { font-size: min(17vw, 72px); }
   .gallery { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); }
 }
@@ -423,6 +448,9 @@
   .tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   #ui .tool { width: auto; font-size: 13px; }
   .speed button:last-child, .speed button:first-child { width: 48px; }
+  #ui .main-menu .btn.third { font-size: 14px; padding: 6px 1px; }
+  .drawer-build .tabs { grid-template-columns: repeat(3, 1fr); }
+  #ui .drawer-build .tab:last-child { grid-column: 1 / -1; }
   #ui .tab .ic, #ui .mode-actions .btn .ic, #ui .row > .ic { display: none; }
   #ui .tabs { gap: 5px; }
   .field.slider { flex-wrap: wrap; }
@@ -478,6 +506,10 @@
   .layer-menu { justify-content: flex-start; padding-left: 5vw; background: linear-gradient(90deg, rgb(22 20 44 / 72%), rgb(22 20 44 / 12%) 70%); }
   .main-menu { text-align: left; width: 420px; overflow-y: auto; }
   .menu-buttons { display: grid; grid-template-columns: 1fr 1fr; }
+  .main-menu .menu-buttons { grid-template-columns: repeat(6, 1fr); }
+  #ui .main-menu .btn.big { grid-column: span 3; }
+  #ui .main-menu .btn.big:nth-child(3):not(.third) { grid-column: 1 / -1; }
+  #ui .main-menu .btn.third { grid-column: span 2; flex-direction: row; gap: 8px; }
   #ui .btn.big { min-height: 50px; font-size: 17px; }
   #ui .logo { font-size: 46px; padding-top: 8px; }
   .tagline { font-size: 16px; margin: 4px 0 !important; }

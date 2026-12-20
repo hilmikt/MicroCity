@@ -3,6 +3,7 @@ import { MISSIONS } from '../data/missions.ts';
 import { RESEARCH } from '../data/research.ts';
 import { tileIndex } from '../data/world.ts';
 import { button, h, icon, price } from './dom.ts';
+import { challengePercent } from './Hud.ts';
 import type { DrawerId, Ui } from './Ui.ts';
 
 const TOOLS: readonly [id: DrawerId | 'roads', label: string, pic: string][] = [
@@ -40,13 +41,14 @@ export class ToolBar {
     for (const [id, b] of this.buttons) b.setAttribute('aria-pressed', String(this.ui.openPanel === id));
     const city = this.ui.game.city;
     if (!city) return;
-    const set = (id: string, n: number): void => {
+    const set = (id: string, n: number, unit = ''): void => {
       const el = this.badges.get(id) as HTMLElement;
       el.hidden = n === 0;
-      const t = String(n);
+      const t = n + unit;
       if (el.textContent !== t) el.textContent = t;
     };
-    set('missions', MISSIONS.reduce((n, m) => n + Number(city.state.missionsDone.includes(m.id) && !city.state.missionsClaimed.includes(m.id)), 0));
+    if (city.challenge) set('missions', city.state.finished ? 0 : challengePercent(city), '%');
+    else set('missions', MISSIONS.reduce((n, m) => n + Number(city.state.missionsDone.includes(m.id) && !city.state.missionsClaimed.includes(m.id)), 0));
     set('research', RESEARCH.reduce((n, r) => n + Number(city.canResearch(r).ok), 0));
     this.refreshMode();
   }

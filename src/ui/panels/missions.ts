@@ -1,8 +1,9 @@
+import { starsFor, twistDef, type ChallengeDef } from '../../data/challenges.ts';
 import { COMBOS } from '../../data/combos.ts';
 import { ACHIEVEMENTS } from '../../data/missions.ts';
 import { stageDef } from '../../data/stages.ts';
 import type { City } from '../../sim/City.ts';
-import { bar, button, h, icon, num, price } from '../dom.ts';
+import { bar, button, h, icon, money, num, price, starRow } from '../dom.ts';
 import type { Panel, Ui } from '../Ui.ts';
 
 export function missions(ui: Ui): Panel {
@@ -12,7 +13,24 @@ export function missions(ui: Ui): Panel {
     ui.game.audio.play('coin');
     ui.refreshPanel(true);
   };
+  /** The goals and rules of the day, in place of missions. */
+  const rules = (c: ChallengeDef): HTMLElement[] => {
+    const twist = twistDef(city.state.challenge?.twist ?? '');
+    const show = (unit: string, v: number): string => (unit === 'money' ? money(v) : unit === 'percent' ? `${Math.floor(v)}%` : num(Math.floor(v)));
+    const stars = starsFor(c, city.day);
+    return [
+      h('p', { class: 'note' }, c.blurb),
+      ...city.challengeProgress().map((g) => h('div', { class: `row ${g.met ? 'done' : ''}` }, icon(g.met ? 'check' : c.icon),
+        h('span', { class: 'row-text' }, h('b', {}, g.label), h('span', { class: 'track' }, bar(g.value / g.target, g.met ? 'good' : 'gold'), h('small', {}, `${show(g.unit, g.value)} / ${show(g.unit, g.target)}`))))),
+      h('div', { class: 'row' }, starRow(city.state.finished ? 0 : stars), h('span', { class: 'row-text' },
+        h('b', {}, city.state.finished ? 'Challenge complete' : `Day ${city.day}`),
+        h('small', {}, city.state.finished ? 'Play on for fun, or return to the menu.' : stars === 3 ? `Three stars until the end of day ${c.days[0]}` : stars === 2 ? `Two stars until the end of day ${c.days[1]}` : 'One star, whenever you finish'))),
+      ...c.rules.map((r) => h('div', { class: 'row' }, icon('scroll'), h('span', { class: 'row-text' }, h('small', {}, r)))),
+      ...(twist ? [h('div', { class: 'row' }, icon(twist.icon), h('span', { class: 'row-text' }, h('b', {}, 'Bonus of the day'), h('small', {}, twist.text)))] : []),
+    ];
+  };
   const list = (): HTMLElement[] => {
+    if (city.challenge) return rules(city.challenge);
     const open = city.openMissions();
     if (open.length === 0) return [h('p', { class: 'note' }, city.state.stage < 4 ? 'All missions here are done. New ones arrive with the next stage.' : 'Every mission is complete. Well done, Mayor!')];
     return open.map(({ def, value, done }) => h('div', { class: `row ${done ? 'ready' : ''}` },
@@ -40,14 +58,14 @@ export function missions(ui: Ui): Panel {
     }),
   ];
   const TABS = { missions: list, combos, achievements: badges } as const;
-  const tab = (): keyof typeof TABS => (ui.tab.missions in TABS ? ui.tab.missions as keyof typeof TABS : 'missions');
+  const tab = (): keyof typeof TABS => (ui.tab.missions in TABS && !(city.challenge && ui.tab.missions === 'achievements') ? ui.tab.missions as keyof typeof TABS : 'missions');
   return {
-    id: 'missions', title: 'Missions', icon: 'scroll',
-    key: () => `${ui.tab.missions}|${city.state.stage}|${city.state.combos.length}|${ui.tab.missions === 'combos' ? [...city.grid.combos].map(([id, m]) => id + m.size).join() : ''}|${city.state.achievements.length}|${ui.tab.missions === 'missions' ? city.openMissions().map((m) => `${m.def.id}${m.done}${num(m.value)}`).join() : ''}`,
+    id: 'missions', title: city.challenge ? 'Challenge' : 'Missions', icon: 'scroll',
+    key: () => `${city.challenge ? `${city.day}${city.state.finished}${city.challengeProgress().map((g) => Math.floor(g.value)).join()}` : ''}|${ui.tab.missions}|${city.state.stage}|${city.state.combos.length}|${ui.tab.missions === 'combos' ? [...city.grid.combos].map(([id, m]) => id + m.size).join() : ''}|${city.state.achievements.length}|${ui.tab.missions === 'missions' ? city.openMissions().map((m) => `${m.def.id}${m.done}${num(m.value)}`).join() : ''}`,
     render: () => [
-      h('div', { class: 'tabs', role: 'tablist' }, ([['missions', 'Missions', 'scroll'], ['combos', 'Combos', 'link', `${city.state.combos.length}/${COMBOS.length}`], ['achievements', 'Awards', 'trophy', `${city.state.achievements.length}/${ACHIEVEMENTS.length}`]] as const).map(([id, label, pic, count]) => h('button', {
-        type: 'button', role: 'tab', class: 'tab', 'data-id': `tab-${id}`, 'aria-selected': String(ui.tab.missions === id), onclick: () => { ui.tab.missions = id; ui.refreshPanel(true); },
-      }, icon(pic), h('span', {}, label, count ? h('small', {}, count) : null)))),
+      h('div', { class: 'tabs', role: 'tablist' }, ([['missions', 'Missions', 'scroll'], ['combos', 'Combos', 'link', `${city.state.combos.length}/${COMBOS.length}`], ['achievements', 'Awards', 'trophy', `${city.state.achievements.length}/${ACHIEVEMENTS.length}`]] as const).filter(([id]) => !city.challenge || id !== 'achievements').map(([id, label, pic, count]) => h('button', {
+        type: 'button', role: 'tab', class: 'tab', 'data-id': `tab-${id}`, 'aria-selected': String(tab() === id), onclick: () => { ui.tab.missions = id; ui.refreshPanel(true); },
+      }, icon(pic), h('span', {}, city.challenge && id === 'missions' ? 'Goals' : label, count ? h('small', {}, count) : null)))),
       h('div', { class: 'rows' }, TABS[tab()]()),
     ],
   };

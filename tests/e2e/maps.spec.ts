@@ -37,7 +37,7 @@ test('dragging a road over water builds a bridge at its own price', async ({ pag
   // The second area of the delta's east side, with its river, belongs to the city already.
   await continueCity(page, rich('delta', (s) => { s.stage = 2; s.zones.push(4); }));
   await page.evaluate(() => { window.microcity.game.clock.paused = true; });
-  await press(page, '.tool-road');
+  await press(page, '.tool-roads');
   const to = await reveal(page, 4, 6);
   const from = await page.evaluate(() => window.microcity.game.scene.tileToCss(7, 6));
   const water = await page.evaluate(() => window.microcity.game.city!.map.terrain.slice(6 * 20 + 4, 6 * 20 + 8));

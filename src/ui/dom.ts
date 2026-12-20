@@ -28,6 +28,10 @@ export function icon(name: string, size = 2): HTMLElement {
   });
 }
 
+/** Three stars, the first `n` of them lit. */
+export const starRow = (n: number, size = 1): HTMLElement =>
+  h('span', { class: 'stars', role: 'img', 'aria-label': `${n} of 3 stars` }, [1, 2, 3].map((i) => { const el = icon('star', size); if (i > n) el.classList.add('off'); return el; }));
+
 export const num = (n: number): string => {
   const a = Math.abs(n);
   if (a >= 1e6) return `${(n / 1e6).toFixed(a >= 1e7 ? 1 : 2)}M`;
