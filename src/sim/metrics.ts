@@ -1,8 +1,10 @@
 import { LEVELS, ROAD_MAINTENANCE, buildingDef } from '../data/buildings.ts';
 import { researchDef } from '../data/research.ts';
+import { WEATHER } from '../data/weather.ts';
 import type { BuildingDef, Category, ModifierKey } from '../data/types.ts';
 import type { Grid } from './grid.ts';
 import { HOURS_PER_DAY, clamp, type Building, type CityState } from './state.ts';
+import { weatherNow } from './weather.ts';
 
 /**
  * The aggregate economic model. Pure: it reads the state and layout and returns
@@ -32,6 +34,8 @@ export interface BuildingReport {
   staffing: number;
   efficiency: number;
   landBonus: number;
+  /** Multiplier from neighborhood combos. 1 = none. */
+  comboBonus: number;
   residents: number;
   jobs: number;
   maintenance: number;
@@ -75,6 +79,8 @@ export function modifier(state: CityState, key: ModifierKey): number {
   for (const m of state.modifiers) {
     if (m.key === key) v = additive ? v + m.value : v * m.value;
   }
+  const sky = WEATHER[weatherNow(state)].effects[key];
+  if (sky !== undefined) v = additive ? v + sky : v * sky;
   return v;
 }
 
@@ -106,6 +112,7 @@ export function computeMetrics(state: CityState, grid: Grid): Metrics {
     const r: BuildingReport = {
       operating, connected, staffing: 0, efficiency: 0,
       landBonus: grid.outputBonus.get(b.id) ?? 1,
+      comboBonus: grid.comboBonus.get(b.id) ?? 1,
       residents: 0, jobs: 0, maintenance: upkeep, revenue: 0, output: 0, powerUse: 0, waterUse: 0,
     };
     reports.set(b.id, r);
@@ -141,7 +148,7 @@ export function computeMetrics(state: CityState, grid: Grid): Metrics {
   const pm = m('power');
   for (const row of live) {
     powerDemand += row.r.powerUse;
-    if (row.def.power) { row.r.output = row.def.power * row.out * staffed(row) * pm; powerSupply += row.r.output; }
+    if (row.def.power) { row.r.output = row.def.power * row.out * staffed(row) * row.r.comboBonus * pm; powerSupply += row.r.output; }
   }
   const powerCoverage = ratio(powerSupply, powerDemand);
   const powered = (row: Row): number => (row.r.powerUse > 0 ? 0.35 + 0.65 * powerCoverage : 1);
@@ -177,7 +184,7 @@ export function computeMetrics(state: CityState, grid: Grid): Metrics {
   const rm = m('recreation');
   const sm = m('sanitation');
   for (const { def, r, out } of live) {
-    const e = r.efficiency * out;
+    const e = r.efficiency * out * r.comboBonus;
     if (def.food) {
       r.output = def.food * e * r.landBonus * fm;
       foodProduction += r.output;
@@ -209,7 +216,7 @@ export function computeMetrics(state: CityState, grid: Grid): Metrics {
     if (!def.residents) continue;
     r.residents = Math.round(def.residents * out * occupancy);
     const share = housing === 0 ? 0 : (Math.round(def.residents * out) / housing) * pop;
-    const worth = share * (def.wealth ?? 1) * (grid.desirability.get(b.id) ?? 1);
+    const worth = share * (def.wealth ?? 1) * (grid.desirability.get(b.id) ?? 1) * r.comboBonus;
     wealth += worth;
     r.revenue = worth;
   }
@@ -228,14 +235,14 @@ export function computeMetrics(state: CityState, grid: Grid): Metrics {
   for (const { def, r } of live) {
     if (!def.customers) continue;
     r.output *= used;
-    r.revenue = r.output * (def.spend ?? 0) * r.landBonus * cm;
+    r.revenue = r.output * (def.spend ?? 0) * r.landBonus * r.comboBonus * cm;
     commercial += r.revenue;
   }
 
   // Industry sells into a market whose price falls as the city floods it.
   const im = m('industry');
   let goodsSupply = 0;
-  for (const { def, r, out } of live) if (def.industry) { r.output = def.industry * out * r.efficiency * r.landBonus * im; goodsSupply += r.output; }
+  for (const { def, r, out } of live) if (def.industry) { r.output = def.industry * out * r.efficiency * r.landBonus * r.comboBonus * im; goodsSupply += r.output; }
   const goodsDemand = 5000 + pop * 6 + exportDemand;
   let industrial = 0;
   for (const { def, r } of live) if (def.industry) { r.revenue = r.output * state.goodsPrice; industrial += r.revenue; }

@@ -12,6 +12,7 @@ import { catalogue } from './panels/catalogue.ts';
 import { economy } from './panels/economy.ts';
 import { missions } from './panels/missions.ts';
 import { overview } from './panels/overview.ts';
+import { requestPanel } from './panels/request.ts';
 import { research } from './panels/research.ts';
 import { zonePanel } from './panels/zone.ts';
 import { ToolBar } from './ToolBar.ts';
@@ -181,6 +182,11 @@ export class Ui implements GameView {
   }
   zoneTapped(id: number): void { this.game.audio.play('open'); this.open(zonePanel(this, id)); }
   groundTapped(): void { this.close(); }
+  requestTapped(): void {
+    if (!this.game.city?.state.request || this.game.scene.mode.kind !== 'view') return;
+    this.game.audio.play('open');
+    this.open(requestPanel(this));
+  }
 
   toast(text: string, tone: 'info' | 'good' | 'bad' = 'info', name?: string): void {
     const now = performance.now();
@@ -212,6 +218,11 @@ export class Ui implements GameView {
       case 'achievement': toast(`Achievement: ${e.achievement.name}`, 'good', 'trophy'); break;
       case 'research': toast(`${e.research.name} researched`, 'good', 'flask'); break;
       case 'zone': toast(`${e.zone.name} is yours`, 'good', 'land'); break;
+      case 'combo': toast(`New combo: ${e.combo.name} +${Math.round(e.combo.bonus * 100)}%`, 'good', 'link'); break;
+      case 'request':
+        if (e.phase === 'new') toast(`A citizen has a wish: ${e.def.title}`, 'info', 'chat');
+        else if (e.phase === 'done') toast(e.def.thanks, 'good', 'chat');
+        break;
       case 'relief': this.dialogs.relief(e.amount); break;
       case 'stage': this.dialogs.stage(stageDef(e.stage)); break;
       case 'finished': this.dialogs.finished(); break;

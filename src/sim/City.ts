@@ -1,15 +1,18 @@
 import { BUILDINGS, LEVELS, MAX_LEVEL, ROAD_COST, buildingDef } from '../data/buildings.ts';
+import { COMBO_REWARD, COMBO_TECH, comboDef, type ComboDef } from '../data/combos.ts';
 import { EVENTS, EVENT_BUDGET, eventDef } from '../data/events.ts';
 import { ACHIEVEMENTS, MISSIONS, missionDef, type AchievementDef, type GoalView, type MissionDef } from '../data/missions.ts';
+import { REQUESTS, REQUEST_CHEER, REQUEST_MONEY, REQUEST_PAUSE, REQUEST_SPREAD, REQUEST_TECH, requestDef, type RequestDef } from '../data/requests.ts';
 import { RESEARCH, researchDef } from '../data/research.ts';
 import { STAGES, stageDef } from '../data/stages.ts';
 import type { BuildingDef, EventDef, ResearchDef, Stage, ZoneDef } from '../data/types.ts';
 import { CLEARING_COST, inBounds, tileIndex, zoneDef, zoneIdAt, zoneNeighbours } from '../data/world.ts';
+import { findCombos, gapBetween } from './combos.ts';
 import { Grid, currentTerrain, edgeTiles, footprint, tilesOf } from './grid.ts';
 import { computeMetrics, maintenanceOf, modifier, willingness, type Metrics } from './metrics.ts';
 import {
   HOURS_PER_DAY, TAX_MAX, TAX_MIN, TICKS_PER_DAY, TICKS_PER_HOUR, cents, clamp, emptyLedger, nextRandom, sum,
-  type Building, type CityState, type ExpenseKey, type FinanceStatus, type IncomeKey,
+  type ActiveRequest, type Building, type CityState, type ExpenseKey, type FinanceStatus, type IncomeKey,
 } from './state.ts';
 
 export type Result = { ok: true } | { ok: false; reason: string };
@@ -28,6 +31,8 @@ export type CityEvent =
   | { type: 'achievement'; achievement: AchievementDef }
   | { type: 'research'; research: ResearchDef }
   | { type: 'event'; event: EventDef }
+  | { type: 'combo'; combo: ComboDef; building: Building; reward: number }
+  | { type: 'request'; phase: 'new' | 'done' | 'gone'; request: ActiveRequest; def: RequestDef; reward: number }
   | { type: 'finance'; status: FinanceStatus }
   | { type: 'relief'; amount: number }
   | { type: 'day'; day: number };
@@ -94,6 +99,8 @@ export class City {
     if (!finished) return;
     this.layoutChanged();
     for (const f of finished) this.emit({ type: 'completed', ...f });
+    this.noteCombos(finished.map((f) => f.building));
+    this.checkRequest(finished.filter((f) => f.upgrade).map((f) => f.building.id));
     this.checkGoals();
   }
 
@@ -126,6 +133,8 @@ export class City {
     this.refresh();
     this.checkGoals();
     this.rollEvent();
+    this.noteCombos([]);
+    this.tickRequest();
   }
 
   private movePeople(): void {
@@ -561,6 +570,155 @@ export class City {
     this.refresh();
     this.checkGoals();
     return OK;
+  }
+
+  // ---- Combos -----------------------------------------------------------
+
+  /** Combos that a building would belong to if it stood here, finished. */
+  combosAt(def: BuildingDef, x: number, y: number, rot: 0 | 1): ComboDef[] {
+    const open = this.state.buildings.filter((b) => b.status !== 'building' && !b.off);
+    const found = findCombos([...open, { id: -1, def: def.id, x, y, rot }]);
+    return [...found].flatMap(([id, members]) => (members.has(-1) ? [comboDef(id) as ComboDef] : []));
+  }
+  combosOf(id: number): ComboDef[] {
+    return [...this.grid.combos].flatMap(([combo, members]) => (members.has(id) ? [comboDef(combo) as ComboDef] : []));
+  }
+
+  /** Pays for combos that this city has not seen before. */
+  private noteCombos(fresh: readonly Building[]): void {
+    const s = this.state;
+    for (const [id, members] of this.grid.combos) {
+      const combo = comboDef(id);
+      if (!combo || s.combos.includes(id)) continue;
+      const building = fresh.find((b) => members.has(b.id)) ?? s.buildings.find((b) => members.has(b.id));
+      if (!building) continue;
+      s.combos.push(id);
+      const reward = COMBO_REWARD[s.stage];
+      this.earn('grants', reward);
+      s.tech += COMBO_TECH;
+      this.emit({ type: 'combo', combo, building, reward });
+    }
+  }
+
+  // ---- Requests ---------------------------------------------------------
+
+  requestMoney(def: RequestDef): number { return Math.round(def.reward * REQUEST_MONEY[this.state.stage]); }
+  requestTech(): number { return REQUEST_TECH[this.state.stage]; }
+
+  private tickRequest(): void {
+    const s = this.state;
+    if (s.request) {
+      this.checkRequest();
+      if (s.request && --s.request.hours <= 0) this.endRequest('gone');
+      return;
+    }
+    if (this.totalHours < s.nextRequestHour) return;
+    const request = this.findRequest();
+    // Nothing fits right now: look again in a few hours.
+    if (!request) { s.nextRequestHour = this.totalHours + 6; return; }
+    s.request = request;
+    s.lastRequest = request.id;
+    this.emit({ type: 'request', phase: 'new', request, def: requestDef(request.id) as RequestDef, reward: 0 });
+  }
+
+  /** Picks a wish that some home really has and that the player can grant. */
+  private findRequest(): ActiveRequest | null {
+    const s = this.state;
+    const homes = s.buildings.filter((b) => b.status === 'active' && !b.off && buildingDef(b.def).residents && this.grid.connected.get(b.id));
+    if (homes.length === 0) return null;
+    const start = Math.floor(nextRandom(s) * REQUESTS.length);
+    const from = Math.floor(nextRandom(s) * homes.length);
+    for (let i = 0; i < REQUESTS.length; i++) {
+      const def = REQUESTS[(start + i) % REQUESTS.length] as RequestDef;
+      if (def.id === s.lastRequest || s.stage < def.stage || s.population < def.minPopulation) continue;
+      // A handful of homes is enough to look at.
+      for (let k = 0; k < Math.min(8, homes.length); k++) {
+        const home = homes[(from + k) % homes.length] as Building;
+        const at = this.canGrant(def, home);
+        if (at) return { id: def.id, building: home.id, hours: def.hours, x: at.x, y: at.y };
+      }
+    }
+    return null;
+  }
+
+  /** Where the wish can be granted, or null when it is already true or impossible. */
+  private canGrant(def: RequestDef, home: Building): { x: number; y: number } | null {
+    const here = { x: home.x, y: home.y };
+    if (def.kind === 'upgrade') return this.canUpgrade(home).ok ? here : null;
+    const reach = def.reach ?? 4;
+    if (def.kind === 'near') {
+      if (this.servedBy(def, home)) return null;
+      const options = (def.of ?? []).map(buildingDef).filter((d) => this.isUnlocked(d));
+      for (const d of options) {
+        for (let y = home.y - reach; y <= home.y + reach; y++) for (let x = home.x - reach; x <= home.x + reach; x++) {
+          if (inBounds(x, y) && this.canPlace(d, x, y, 0).ok && gapBetween(home, { id: -1, def: d.id, x, y, rot: 0 }) <= reach) return here;
+        }
+      }
+      return null;
+    }
+    // Animals hide where nothing taller stands in front of them.
+    const open = (x: number, y: number): boolean => !inBounds(x, y) || this.grid.occupant[tileIndex(x, y)] === 0;
+    const spots: { x: number; y: number }[] = [];
+    for (let y = home.y - 4; y <= home.y + 4; y++) for (let x = home.x - 4; x <= home.x + 4; x++) {
+      if (!inBounds(x, y) || !this.state.zones.includes(zoneIdAt(x, y))) continue;
+      const t = tileIndex(x, y);
+      if (currentTerrain(this.state, t) !== 'grass' || this.grid.road[t]) continue;
+      if (open(x, y) && open(x + 1, y) && open(x, y + 1) && open(x + 1, y + 1)) spots.push({ x, y });
+    }
+    return spots[Math.floor(nextRandom(this.state) * spots.length)] ?? null;
+  }
+
+  private servedBy(def: RequestDef, home: Building, planned = false): boolean {
+    return this.state.buildings.some((b) => def.of?.includes(b.def) && (planned || b.status !== 'building') && gapBetween(home, b) <= (def.reach ?? 4));
+  }
+
+  /** Would a building here make the open wish come true? */
+  grantsRequest(def: BuildingDef, x: number, y: number, rot: 0 | 1): boolean {
+    const r = this.state.request;
+    const wish = r ? requestDef(r.id) : undefined;
+    const home = r ? this.byId(r.building) : undefined;
+    return wish?.kind === 'near' && home !== undefined && wish.of?.includes(def.id) === true && gapBetween(home, { id: -1, def: def.id, x, y, rot }) <= (wish.reach ?? 4);
+  }
+
+  private checkRequest(upgraded: readonly number[] = []): void {
+    const r = this.state.request;
+    if (!r) return;
+    const def = requestDef(r.id);
+    const home = this.byId(r.building);
+    if (!def || !home) { this.endRequest('gone'); return; }
+    if (def.kind === 'near' && this.servedBy(def, home)) this.endRequest('done');
+    else if (def.kind === 'upgrade' && upgraded.includes(home.id)) this.endRequest('done');
+    // Work that has started counts as a promise, so the wish waits for it.
+    else if (def.kind === 'near' ? this.servedBy(def, home, true) : home.status === 'upgrading') r.hours = Math.max(r.hours, 2);
+    else if (def.kind === 'find' && this.grid.occupant[tileIndex(r.x, r.y)]) this.endRequest('gone');
+  }
+
+  /** The player tapped the lost animal. */
+  findAnimal(): Result {
+    const r = this.state.request;
+    if (!r || requestDef(r.id)?.kind !== 'find') return no('Nobody is lost right now.');
+    this.endRequest('done');
+    return OK;
+  }
+
+  private endRequest(phase: 'done' | 'gone'): void {
+    const s = this.state;
+    const request = s.request;
+    const def = request ? requestDef(request.id) : undefined;
+    s.request = null;
+    s.nextRequestHour = this.totalHours + REQUEST_PAUSE + Math.floor(nextRandom(s) * REQUEST_SPREAD);
+    if (!request || !def) return;
+    const reward = phase === 'done' ? this.requestMoney(def) : 0;
+    if (phase === 'done') {
+      this.earn('grants', reward);
+      s.tech += this.requestTech();
+      s.modifiers.push({ source: 'Happy neighbors', key: 'happiness', value: REQUEST_CHEER.value, hours: REQUEST_CHEER.hours });
+      s.stats.requestsDone++;
+      this.updateFinance();
+      this.refresh();
+    }
+    this.emit({ type: 'request', phase, request, def, reward });
+    if (phase === 'done') this.checkGoals();
   }
 
   /** Adds a one-off timed effect from outside the simulation (for example a verified reward). */

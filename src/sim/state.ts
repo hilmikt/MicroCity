@@ -1,8 +1,9 @@
 import { START_ROADS, START_ZONES, TOWN_HALL_POS, tileIndex } from '../data/world.ts';
 import { TOWN_HALL } from '../data/buildings.ts';
+import { FIRST_REQUEST_HOUR } from '../data/requests.ts';
 import type { ModifierKey, Stage } from '../data/types.ts';
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 export const STARTING_TREASURY = 10_000;
 export const TICKS_PER_HOUR = 20;
@@ -69,6 +70,17 @@ export interface Loan {
   daily: number;
 }
 
+/** A wish from a citizen that is open right now. */
+export interface ActiveRequest {
+  id: string;
+  /** The home that asked. */
+  building: number;
+  hours: number;
+  /** Where the lost animal is. Only for requests of the kind `find`. */
+  x: number;
+  y: number;
+}
+
 export type FinanceStatus = 'stable' | 'warning' | 'crisis';
 
 export interface Stats {
@@ -82,6 +94,7 @@ export interface Stats {
   eventsHandled: number;
   recoveries: number;
   earned: number;
+  requestsDone: number;
 }
 
 export interface CityState {
@@ -113,6 +126,12 @@ export interface CityState {
   pendingEvent: string | null;
   lastEvent: string | null;
   nextEventHour: number;
+  /** Combos found so far, in order. */
+  combos: string[];
+  request: ActiveRequest | null;
+  lastRequest: string | null;
+  nextRequestHour: number;
+  weatherSeed: number;
   finance: { status: FinanceStatus; crisisDays: number; lastReliefDay: number };
   loan: Loan | null;
   today: Ledger;
@@ -164,13 +183,18 @@ export function createState(name: string, seed: number): CityState {
     pendingEvent: null,
     lastEvent: null,
     nextEventHour: 24 * 3,
+    combos: [],
+    request: null,
+    lastRequest: null,
+    nextRequestHour: FIRST_REQUEST_HOUR,
+    weatherSeed: seed >>> 0,
     finance: { status: 'stable', crisisDays: 0, lastReliefDay: -99 },
     loan: null,
     today: emptyLedger(),
     history: [],
     stats: {
       foodProduced: 0, peakPopulation: 0, happyHours: 0, builtTotal: 0, demolished: 0,
-      upgrades: 0, roadsBuilt: 0, eventsHandled: 0, recoveries: 0, earned: 0,
+      upgrades: 0, roadsBuilt: 0, eventsHandled: 0, recoveries: 0, earned: 0, requestsDone: 0,
     },
     tutorial: 0,
     rng: seed >>> 0,

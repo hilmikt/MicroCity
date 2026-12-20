@@ -24,7 +24,10 @@ export function lightAt(hour: number): Light {
   const t = Math.min(1, Math.max(0, (hour - a[0]) / (b[0] - a[0])));
   return { tint: lerpColour(a[1], b[1], t), lamps: lerp(a[2], b[2], t), sky: lerpColour(a[3], b[3], t) };
 }
+/** A mix of two lights. 0 = the first, 1 = the second. */
+export const blend = (a: Light, b: Light, t: number): Light => ({ tint: lerpColour(a.tint, b.tint, t), lamps: lerp(a.lamps, b.lamps, t), sky: lerpColour(a.sky, b.sky, t) });
 export const NOON = lightAt(12);
+export const DUSK = lightAt(20);
 
 export const multiply = (a: number, b: number): number =>
   (Math.round((((a >> 16) & 255) * ((b >> 16) & 255)) / 255) << 16) | (Math.round((((a >> 8) & 255) * ((b >> 8) & 255)) / 255) << 8) | Math.round(((a & 255) * (b & 255)) / 255);

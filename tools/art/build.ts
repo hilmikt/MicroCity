@@ -9,6 +9,7 @@ import { homesFarmsShops } from './buildings1.ts';
 import { industryAndServices } from './buildings2.ts';
 import { Model, render, type Sprite } from './engine.ts';
 import { ICONS, ICON_SIZE, iconPixels } from './icons.ts';
+import { OUTLINE, SKINS, mix } from './palette.ts';
 import { encodePng } from './png.ts';
 import { terrainImage, worldSprites } from './world.ts';
 
@@ -26,6 +27,9 @@ function trim(name: string, s: Sprite, data: Uint8ClampedArray): Frame {
   for (let y = 0; y < h; y++) px.set(data.subarray(((y + y0) * s.w + x0) * 4, ((y + y0) * s.w + x0 + w) * 4), y * w * 4);
   return { name, w, h, px, ax: s.ax - x0, ay: s.ay - y0 };
 }
+
+// A typing mistake in an icon should not surface after minutes of rendering.
+for (const n of Object.keys(ICONS)) iconPixels(n);
 
 const frames: Frame[] = [];
 const smoke: Record<string, [number, number][]> = {};
@@ -96,12 +100,22 @@ const favicon = new Uint8ClampedArray(56 * 56 * 4);
 for (let y = 0; y < 56; y++) for (let x = 0; x < 56; x++) { const q = ((y >> 2) * ICON_SIZE + (x >> 2)) * 4; favicon.set(tab.subarray(q, q + 4), (y * 56 + x) * 4); }
 write('favicon.png', 56, 56, favicon);
 
+/** Colour swaps per season, including the darkened and lightened versions that outlines use. */
+const skins = Object.fromEntries(Object.entries(SKINS).map(([name, pairs]) => {
+  const swap = new Map<number, number>();
+  const tones: ((c: number) => number)[] = [(c) => c, (c) => mix(c, OUTLINE, 0.5), (c) => mix(c, OUTLINE, 0.28), (c) => mix(c, 0xffffff, 0.22)];
+  for (const tone of tones) for (const [from, to] of pairs) from.forEach((c, i) => { if (!swap.has(tone(c))) swap.set(tone(c), tone(to[i] as number)); });
+  return [name, [...swap].flat()];
+}));
+
 mkdirSync('src/generated', { recursive: true });
 writeFileSync('src/generated/art.json', `${JSON.stringify({
   pages: heights.map((h, i) => ({ image: `city-${i}.png`, w: PAGE, h })),
   /** name: [page, x, y, width, height, anchorX, anchorY] */
   frames: Object.fromEntries(frames.map((f) => { const p = placed.get(keyOf.get(f)!)!; return [f.name, [p.page, p.x, p.y, f.w, f.h, f.ax, f.ay]]; })),
   smoke,
+  /** season: [from, to, from, to, ...] */
+  skins,
   terrain: { w: terrain.w, h: terrain.h, ax: terrain.ax, ay: terrain.ay },
   icons: { size: ICON_SIZE, cols, rows: Math.ceil(names.length / cols), names },
 })}\n`);

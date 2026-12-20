@@ -147,14 +147,17 @@ export class Dialogs {
       return h('label', { class: 'field slider' }, icon(pic), h('span', {}, label),
         h('input', { type: 'range', min: 0, max: 100, step: 10, value: Math.round(s[key] * 100), 'aria-label': label, 'data-id': `set-${key}`, oninput: move, onchange: () => game.audio.play('click') }), out);
     };
-    const toggle = h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(s.dayNight), 'aria-label': 'Day and night', 'data-id': 'set-daynight' }, h('span', {}));
-    toggle.addEventListener('click', () => { s.dayNight = !s.dayNight; toggle.setAttribute('aria-checked', String(s.dayNight)); apply(); });
+    const toggle = (key: 'dayNight' | 'weather', label: string, pic: string): HTMLElement => {
+      const b = h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(s[key]), 'aria-label': label, 'data-id': `set-${key.toLowerCase()}` }, h('span', {}));
+      b.addEventListener('click', () => { s[key] = !s[key]; b.setAttribute('aria-checked', String(s[key])); apply(); });
+      return h('div', { class: 'field slider' }, icon(pic), h('span', {}, label), b);
+    };
     const done = button('Done', () => this.close(), { class: 'green', icon: 'check', id: 'settings-done' });
     done.dataset['focus'] = '1';
     this.open('settings', '', 'Settings', () => this.close(),
       this.heading('gear', 'Settings'),
       slider('music', 'Music', 'music'), slider('sound', 'Sounds', 'sound'),
-      h('div', { class: 'field slider' }, icon('moon'), h('span', {}, 'Day and night'), toggle),
+      h('div', { class: 'switches' }, toggle('dayNight', 'Day and night', 'moon'), toggle('weather', 'Weather and seasons', 'snow')),
       h('p', { class: 'hint' }, `Version ${__APP_VERSION__}. Built with Phaser.`),
       this.footer(done));
   }
@@ -170,6 +173,8 @@ export class Dialogs {
         tip('food', 'Cover the basics', 'Farms, water and, from the Town stage, electricity. A shortage slows everything.'),
         tip('shop', 'Earn money', 'Shops need customers and workers. Factories sell goods, but prices fall if you make too many.'),
         tip('happy', 'Keep spirits up', 'Parks, clinics, clean streets, jobs and fair taxes raise happiness.'),
+        tip('link', 'Find combos', 'Buildings that fit together earn more side by side. The Missions panel lists them all.'),
+        tip('chat', 'Listen to people', 'A heart over a home is a wish. Grant it for a reward, or leave it. There is no penalty.'),
         tip('flask', 'Research and land', 'Spend tech points on upgrades and buy land marked with a sign.'),
         tip('warn', 'In trouble?', 'Close buildings, change the tax rate or take a loan. The council helps out if the city stays in debt.'),
         tip('build', 'Keyboard', 'Arrows move, + and - zoom, Space stops time, 1 2 3 set the speed, B opens Build, R turns a building.')),
@@ -198,6 +203,7 @@ export class Dialogs {
         if (!this.ui.game.attempt(city.resolveEvent(i))) return;
         this.ui.game.audio.play('good');
         this.close();
+        if (e.id === 'tourism') this.ui.game.celebrate(8);
       };
       this.open('event', e.tone, e.name, null,
         this.heading(e.icon, e.name), h('p', {}, e.description),
@@ -215,14 +221,15 @@ export class Dialogs {
     this.later(() => {
       const fresh = BUILDINGS.filter((b) => b.stage === s.stage && !b.unique).slice(0, 8);
       const next = STAGES[s.stage];
-      this.open('stage', 'celebrate', `${s.name} reached`, () => this.close(),
+      const done = (): void => { this.close(); this.ui.game.celebrate(7); };
+      this.open('stage', 'celebrate', `${s.name} reached`, done,
         h('div', { class: 'ribbon' }, icon('star', 3), h('h2', {}, `You are now a ${s.name}!`), icon('star', 3)),
         h('p', {}, s.tagline),
         h('h3', {}, 'New to build'),
         h('div', { class: 'gallery' }, fresh.map((b) => h('figure', {}, this.ui.picture(`${b.sprite}_1_0`, 76, 64), h('figcaption', {}, b.name)))),
         s.stage === 2 ? h('p', { class: 'tip' }, icon('power', 1), h('span', {}, 'Buildings now use electricity. Build a Power Station soon.')) : null,
         next ? h('p', { class: 'hint' }, `Next goal: ${next.name}. Open City to see what it takes.`) : null,
-        this.footer(button('Keep Building', () => this.close(), { class: 'green', icon: 'build', id: 'stage-ok' })));
+        this.footer(button('Keep Building', done, { class: 'green', icon: 'build', id: 'stage-ok' })));
     });
   }
 
@@ -230,11 +237,12 @@ export class Dialogs {
     this.later(() => {
       const city = this.ui.game.city;
       if (!city) return;
-      this.open('finished', 'celebrate', 'Metropolis complete', () => this.close(),
+      const done = (): void => { this.close(); this.ui.game.celebrate(14); };
+      this.open('finished', 'celebrate', 'Metropolis complete', done,
         h('div', { class: 'ribbon' }, icon('trophy', 3), h('h2', {}, 'Metropolis Complete!'), icon('trophy', 3)),
         h('p', {}, `${city.state.name} took ${city.day} days to grow from a single road into a city of ${city.state.population.toLocaleString('en-US')} people.`),
         h('p', {}, 'You have reached the last goal in the game. Your city stays open, so keep building as long as you like.'),
-        this.footer(button('Stay a While', () => this.close(), { class: 'green', icon: 'city', id: 'finished-ok' })));
+        this.footer(button('Stay a While', done, { class: 'green', icon: 'city', id: 'finished-ok' })));
     });
   }
 

@@ -1,18 +1,22 @@
 import { BUILDINGS, MAX_LEVEL, TOWN_HALL, buildingDef, hasBuildingDef } from '../data/buildings.ts';
+import { comboDef } from '../data/combos.ts';
 import { eventDef } from '../data/events.ts';
 import { ACHIEVEMENTS, missionDef } from '../data/missions.ts';
+import { requestDef } from '../data/requests.ts';
 import { hasResearchDef } from '../data/research.ts';
 import type { Stage } from '../data/types.ts';
 import { MAP_SIZE, TERRAIN, ZONES, tileIndex, zoneIdAt } from '../data/world.ts';
 import { footprint } from '../sim/grid.ts';
-import { SAVE_VERSION, TAX_MAX, TAX_MIN, clamp, createState, emptyLedger, type Building, type CityState, type DayRecord, type Modifier } from '../sim/state.ts';
+import { SAVE_VERSION, TAX_MAX, TAX_MIN, TICKS_PER_HOUR, clamp, createState, emptyLedger, type Building, type CityState, type DayRecord, type Modifier } from '../sim/state.ts';
 
 export interface Settings {
   music: number;
   sound: number;
   dayNight: boolean;
+  /** Rain, snow and the colours of the seasons. */
+  weather: boolean;
 }
-export const DEFAULT_SETTINGS: Settings = { music: 0.5, sound: 0.7, dayNight: true };
+export const DEFAULT_SETTINGS: Settings = { music: 0.5, sound: 0.7, dayNight: true, weather: true };
 
 export interface SaveFile {
   settings: Settings;
@@ -24,7 +28,16 @@ export class SaveError extends Error {}
 type Raw = Record<string, unknown>;
 /** Key = the version a migration upgrades from. Add one whenever SAVE_VERSION goes up. */
 export type Migrations = Record<number, (save: Raw) => Raw>;
-export const MIGRATIONS: Migrations = {};
+export const MIGRATIONS: Migrations = {
+  // 1.0 cities get their own weather and a first request after a short while.
+  1: (save) => {
+    const city = save['city'];
+    if (!city || typeof city !== 'object' || Array.isArray(city)) return save;
+    const c = city as Raw;
+    const hour = typeof c['tick'] === 'number' ? Math.floor(c['tick'] / TICKS_PER_HOUR) : 0;
+    return { ...save, city: { ...c, weatherSeed: c['rng'], nextRequestHour: hour + 12 } };
+  },
+};
 
 export function migrate(raw: Raw, migrations: Migrations = MIGRATIONS, target: number = SAVE_VERSION): Raw {
   let version = raw['version'];
@@ -64,6 +77,7 @@ export function decodeSave(text: string): SaveFile {
       music: num(s['music'], DEFAULT_SETTINGS.music, 0, 1),
       sound: num(s['sound'], DEFAULT_SETTINGS.sound, 0, 1),
       dayNight: typeof s['dayNight'] === 'boolean' ? s['dayNight'] : DEFAULT_SETTINGS.dayNight,
+      weather: typeof s['weather'] === 'boolean' ? s['weather'] : DEFAULT_SETTINGS.weather,
     },
     city: raw['city'] == null ? null : decodeCity(obj(raw['city'])),
   };
@@ -128,6 +142,9 @@ function decodeCity(c: Raw): CityState {
   const loan = obj(c['loan']);
   const pending = c['pendingEvent'];
   const last = c['lastEvent'];
+  const asked = obj(c['request']);
+  const wish = requestDef(String(asked['id']));
+  const lastWish = c['lastRequest'];
   const MODS = new Set(['food', 'water', 'power', 'commerce', 'industry', 'tax', 'growth', 'happiness', 'buildSpeed', 'buildCost', 'maintenance', 'powerUse', 'health', 'recreation', 'sanitation', 'jobs']);
 
   return {
@@ -158,6 +175,14 @@ function decodeCity(c: Raw): CityState {
     pendingEvent: typeof pending === 'string' && eventDef(pending) ? pending : null,
     lastEvent: typeof last === 'string' && eventDef(last) ? last : null,
     nextEventHour: int(c['nextEventHour'], 72, 0),
+    combos: strings(c['combos'], (id) => comboDef(id) !== undefined),
+    request: wish && ids.has(asked['building'] as number) ? {
+      id: wish.id, building: asked['building'] as number, hours: int(asked['hours'], 1, 1, wish.hours),
+      x: int(asked['x'], 0, 0, MAP_SIZE - 1), y: int(asked['y'], 0, 0, MAP_SIZE - 1),
+    } : null,
+    lastRequest: typeof lastWish === 'string' && requestDef(lastWish) ? lastWish : null,
+    nextRequestHour: int(c['nextRequestHour'], base.nextRequestHour, 0),
+    weatherSeed: int(c['weatherSeed'], 1, 0, 4294967295),
     finance: {
       status: fin['status'] === 'crisis' || fin['status'] === 'warning' ? fin['status'] : 'stable',
       crisisDays: int(fin['crisisDays'], 0, 0), lastReliefDay: int(fin['lastReliefDay'], -99),

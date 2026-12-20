@@ -1,6 +1,6 @@
 {
   "name": "microcity",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "MicroCity: an isometric pixel-art city-building and economy game for YouTube Playables.",
   "private": true,
   "type": "module",

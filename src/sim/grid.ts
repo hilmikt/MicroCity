@@ -1,7 +1,8 @@
 import { buildingDef, TOWN_HALL } from '../data/buildings.ts';
 import { MAP_SIZE, TERRAIN, inBounds, terrainAt, tileIndex, tileX, tileY, zoneDef, zoneIdAt } from '../data/world.ts';
 import type { BuildingDef, Terrain } from '../data/types.ts';
-import { clamp, type Building, type CityState } from './state.ts';
+import { comboBonuses, findCombos, gapBetween } from './combos.ts';
+import { clamp, type CityState } from './state.ts';
 
 export const footprint = (def: BuildingDef, rot: 0 | 1): [number, number] =>
   rot === 0 ? [def.size[0], def.size[1]] : [def.size[1], def.size[0]];
@@ -33,6 +34,10 @@ export class Grid {
   readonly connected = new Map<number, boolean>();
   readonly outputBonus = new Map<number, number>();
   readonly desirability = new Map<number, number>();
+  /** Neighborhood combos in the city now, with their members. */
+  readonly combos: ReadonlyMap<string, ReadonlySet<number>>;
+  /** Output multiplier from combos. Missing means none. */
+  readonly comboBonus: ReadonlyMap<number, number>;
 
   constructor(state: CityState) {
     for (const r of state.roads) this.road[r] = 1;
@@ -48,6 +53,8 @@ export class Grid {
       this.outputBonus.set(b.id, outputBonusAt(def, b.x, b.y, b.rot, cleared));
     }
     this.scoreHomes(state);
+    this.combos = findCombos(state.buildings.filter((b) => b.status !== 'building' && !b.off));
+    this.comboBonus = comboBonuses(this.combos);
   }
 
   touchesNetwork(def: BuildingDef, x: number, y: number, rot: 0 | 1): boolean {
@@ -89,15 +96,6 @@ export class Grid {
       this.desirability.set(home.id, clamp(score, 0.6, 1.4));
     }
   }
-}
-
-/** Chebyshev distance between two footprints; touching buildings are 1 apart. */
-function gapBetween(a: Building, b: Building): number {
-  const [aw, ah] = footprint(buildingDef(a.def), a.rot);
-  const [bw, bh] = footprint(buildingDef(b.def), b.rot);
-  const dx = Math.max(a.x - (b.x + bw - 1), b.x - (a.x + aw - 1), 0);
-  const dy = Math.max(a.y - (b.y + bh - 1), b.y - (a.y + ah - 1), 0);
-  return Math.max(dx, dy);
 }
 
 /** Land bonus (zone and surrounding terrain) a building gets at a position. 1 = none. */

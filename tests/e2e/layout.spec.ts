@@ -3,7 +3,12 @@ import { continueCity, expect, id, test } from './support.ts';
 
 /** Shapes from the Playables requirement of 9:32 to 32:9, plus common devices. */
 const SIZES = [[240, 853], [320, 568], [360, 640], [390, 844], [768, 1024], [600, 600], [844, 390], [667, 375], [1024, 768], [1280, 720], [1920, 1080], [1600, 450]] as const;
-const save = grownCity(14, (c) => { c.state.treasury = 1_234_567; });
+const save = grownCity(14, (c) => {
+  c.state.treasury = 1_234_567;
+  // The request with the longest name and the most buttons.
+  const home = c.state.buildings.find((b) => b.def.includes('house'));
+  if (home) c.state.request = { id: 'clinic', building: home.id, hours: 47, x: home.x, y: home.y };
+});
 
 for (const [width, height] of SIZES) {
   test(`everything fits and stays tappable at ${width}x${height}`, async ({ page }) => {
@@ -39,6 +44,13 @@ for (const [width, height] of SIZES) {
       await page.waitForTimeout(250);
       expect(await audit(), panel).toEqual([]);
     }
+    for (const tab of ['combos', 'achievements', 'missions']) {
+      await page.evaluate((t) => { const { ui } = window.microcity; ui.tab.missions = t; ui.show('missions'); }, tab);
+      expect(await audit(), tab).toEqual([]);
+    }
+    await page.evaluate(() => { const { ui } = window.microcity; ui.close(); ui.requestTapped(); });
+    await page.waitForTimeout(250);
+    expect(await audit(), 'request').toEqual([]);
     await page.evaluate(() => { const { ui, game } = window.microcity; ui.close(); const b = game.city?.state.buildings[1]; if (b) ui.buildingTapped(b); });
     await page.waitForTimeout(250);
     expect(await audit(), 'building').toEqual([]);

@@ -7,6 +7,7 @@ export const newCity = (money?: number): City => {
   if (money !== undefined) c.state.treasury = money;
   // Random events are tested on their own.
   c.state.nextEventHour = Number.MAX_SAFE_INTEGER;
+  c.state.nextRequestHour = Number.MAX_SAFE_INTEGER;
   return c;
 };
 export const hours = (c: City, n: number): void => { for (let i = 0; i < n * TICKS_PER_HOUR; i++) c.step(); };

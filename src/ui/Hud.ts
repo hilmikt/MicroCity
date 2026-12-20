@@ -1,6 +1,9 @@
+import { requestDef } from '../data/requests.ts';
 import { stageDef } from '../data/stages.ts';
+import { WEATHER } from '../data/weather.ts';
+import { weatherNow } from '../sim/weather.ts';
 import { SPEEDS } from '../sim/SimClock.ts';
-import { h, icon, money, num, signed } from './dom.ts';
+import { duration, h, icon, money, num, signed } from './dom.ts';
 import type { DrawerId, Ui } from './Ui.ts';
 
 interface Chip { el: HTMLElement; main: HTMLElement; sub: HTMLElement | null; pic: HTMLElement }
@@ -15,6 +18,9 @@ export class Hud {
   private readonly sky: HTMLElement;
   private readonly speed: HTMLButtonElement[] = [];
   private readonly stage: HTMLElement;
+  private readonly wish: HTMLButtonElement;
+  private readonly wishText = h('b', {});
+  private readonly wishTime = h('small', {});
   private last: Record<string, string> = {};
 
   constructor(ui: Ui) {
@@ -38,6 +44,7 @@ export class Hud {
     this.clock = h('small', {});
     this.sky = h('span', { class: 'pic' }, icon('sun'));
     this.stage = h('span', { class: 'city-tag' });
+    this.wish = h('button', { type: 'button', class: 'wish', hidden: true, 'data-quiet': '1', onclick: () => ui.requestTapped() }, icon('chat'), h('span', {}, this.wishText, this.wishTime));
     const c = this.chips;
     const time = h('div', { class: 'chip chip-time' }, this.sky, h('span', { class: 'chip-text' }, this.day, this.clock));
     const menu = h('button', { type: 'button', class: 'chip chip-menu', 'aria-label': 'Pause menu', onclick: () => ui.dialogs.pause() }, icon('gear'));
@@ -51,7 +58,7 @@ export class Hud {
     for (const s of SPEEDS) add(`Speed ${s}x`, `${s}x`, () => { ui.game.setSpeed(s); this.refresh(); });
     this.el = h('div', { class: 'hud' },
       h('div', { class: 'hud-row' }, c.money.el, c.people.el, c.happy.el, h('span', { class: 'hud-break' }), c.food.el, c.water.el, c.power.el, time, menu),
-      this.stage, speeds);
+      this.stage, this.wish, speeds);
   }
 
   private set(key: string, value: string, apply: (v: string) => void): void {
@@ -90,7 +97,14 @@ export class Hud {
     text('day', this.day, `Day ${city.day}`);
     const hour = Math.floor(city.hour);
     text('clock', this.clock, `${String(hour).padStart(2, '0')}:${String(Math.floor((city.hour % 1) * 6) * 10).padStart(2, '0')}`);
-    this.set('sky', hour >= 6 && hour < 19 ? 'sun' : 'moon', (v) => this.sky.replaceChildren(icon(v)));
+    const weather = WEATHER[weatherNow(s)];
+    this.set('sky', weather.icon !== 'sun' ? weather.icon : hour >= 6 && hour < 19 ? 'sun' : 'moon', (v) => { this.sky.replaceChildren(icon(v)); this.sky.title = weather.name; });
+    const wish = s.request ? requestDef(s.request.id) : undefined;
+    this.set('wish-on', wish ? '1' : '', (v) => { this.wish.hidden = !v; });
+    if (wish && s.request) {
+      text('wish', this.wishText, wish.title);
+      text('wish-time', this.wishTime, duration(s.request.hours));
+    }
     text('stage', this.stage, `${s.name} · ${stageDef(s.stage).name}`);
     this.set('speed', clock.paused ? 'p' : String(clock.speed), (v) => {
       this.speed.forEach((b, i) => {

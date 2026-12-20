@@ -35,6 +35,27 @@ export const R = {
 } as const;
 export type RampName = keyof typeof R;
 
+/**
+ * The colours of the seasons. The game repaints the finished artwork at run time:
+ * because every pixel comes from a ramp, swapping exact colours is enough.
+ */
+const SNOW = ramp('7c8db3 9fb1cf c0d1e5 dbe7f2 eef5fa ffffff');
+export const SKINS: Record<string, readonly (readonly [Ramp, Ramp])[]> = {
+  autumn: [
+    [R.leaf, ramp('4a2b33 713a30 a04f2f c9733a e39b4b f5c668')],
+    [R.grass, ramp('3f5640 58703f 768745 939a4c b1ad59 cdc470')],
+    [R.meadow, ramp('5e5a2f 7c7034 998a3d b5a24a cfbb61 e4d582')],
+    [R.blossom, ramp('6b3029 8f4530 b5623a d58546 eaa859 f6cd7b')],
+  ],
+  snow: [
+    [R.leaf, ramp('1d3f44 2d5a55 55827f a5c1cc d8e6ef ffffff')],
+    [R.pine, ramp('17323d 23474a 3f6d68 86abb4 cfe0ea ffffff')],
+    [R.autumn, ramp('5b3a3a 7a5044 9a7663 c3cdd8 e2ebf2 ffffff')],
+    [R.blossom, ramp('5b4a5c 7f6e82 a9a3b8 ccd3e0 e6edf4 ffffff')],
+    [R.grass, SNOW], [R.meadow, SNOW],
+  ],
+};
+
 /** Night light colours. */
 export const LIT = [0xffe49a, 0xffd27a, 0xfff0bd, 0xffc268] as const;
 export const OUTLINE = 0x1d1a30;

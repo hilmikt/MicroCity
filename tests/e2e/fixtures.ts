@@ -11,6 +11,8 @@ export function grownCity(days: number, change: (c: City) => void = () => {}): s
   c.state.tutorial = 99;
   c.state.pendingEvent = null;
   c.state.nextEventHour = 1e9;
+  c.state.request = null;
+  c.state.nextRequestHour = 1e9;
   change(c);
   return encodeSave({ settings: { ...DEFAULT_SETTINGS }, city: c.state });
 }
@@ -21,5 +23,6 @@ export function freshCity(money: number): string {
   state.treasury = money;
   state.tutorial = 99;
   state.nextEventHour = 1e9;
+  state.nextRequestHour = 1e9;
   return encodeSave({ settings: { ...DEFAULT_SETTINGS }, city: state });
 }

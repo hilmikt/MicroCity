@@ -1,5 +1,6 @@
+import { COMBOS } from './combos.ts';
 import type { Stage } from './types.ts';
-import type { CityState } from '../sim/state.ts';
+import { TICKS_PER_DAY, type CityState } from '../sim/state.ts';
 import type { Metrics } from '../sim/metrics.ts';
 
 export interface GoalView {
@@ -34,6 +35,8 @@ export const MISSIONS: readonly MissionDef[] = [
   mission('in_the_black', 'In the Black', 'Earn at least $150 a day after expenses.', 1, 150, 800, 2, (v) => Math.max(0, v.metrics.net)),
   mission('breathing_space', 'Breathing Space', 'Build two parks.', 1, 2, 600, 2, (v) => v.count('small_park', 'city_park')),
   mission('new_horizons', 'New Horizons', 'Unlock a new area of land.', 1, 1, 1500, 2, (v) => v.state.zones.length - 4),
+  mission('good_neighbor', 'Good Neighbor', 'Grant a request from a citizen.', 1, 1, 600, 2, (v) => v.state.stats.requestsDone),
+  mission('better_together', 'Better Together', 'Find a neighborhood combo. The Combos tab shows how.', 1, 1, 800, 2, (v) => v.state.combos.length),
   mission('bright_idea', 'Bright Idea', 'Complete your first research.', 1, 1, 800, 2, (v) => v.state.research.length),
 
   mission('lights_on', 'Lights On', 'Build a Power Station.', 2, 1, 3000, 3, (v) => v.count('power_station')),
@@ -77,5 +80,9 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
   { id: 'utopia', name: 'Utopia', description: 'Reach 90% happiness with 200 citizens.', earned: (v) => v.state.happiness >= 90 && v.state.population >= 200 },
   { id: 'comeback', name: 'Comeback', description: 'Recover from a financial crisis.', earned: (v) => v.state.stats.recoveries >= 1 },
   { id: 'steady_hands', name: 'Steady Hands', description: 'Handle ten events.', earned: (v) => v.state.stats.eventsHandled >= 10 },
+  { id: 'matchmaker', name: 'Matchmaker', description: 'Find five neighborhood combos.', earned: (v) => v.state.combos.length >= 5 },
+  { id: 'city_planner', name: 'City Planner', description: 'Find every neighborhood combo.', earned: (v) => v.state.combos.length >= COMBOS.length },
+  { id: 'kind_heart', name: 'Kind Heart', description: 'Grant ten requests from citizens.', earned: (v) => v.state.stats.requestsDone >= 10 },
+  { id: 'four_seasons', name: 'Four Seasons', description: 'Govern for a whole year of 40 days.', earned: (v) => v.state.tick >= 40 * TICKS_PER_DAY },
   { id: 'top_floor', name: 'Top Floor', description: 'Raise a Skyscraper to level 3.', earned: (v) => v.state.buildings.some((b) => b.def === 'skyscraper' && b.level === 3) },
 ];

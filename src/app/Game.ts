@@ -21,6 +21,7 @@ export interface GameView {
   buildingTapped(b: Building): void;
   zoneTapped(id: number): void;
   groundTapped(): void;
+  requestTapped(): void;
   ghostMoved(): void;
   roadPreview(tiles: { x: number; y: number }[], remove: boolean): void;
   toast(text: string, tone?: 'info' | 'good' | 'bad', icon?: string): void;
@@ -78,6 +79,7 @@ export class Game {
         tapBuilding: (b) => this.view.buildingTapped(b),
         tapZone: (id) => this.view.zoneTapped(id),
         tapGround: () => this.view.groundTapped(),
+        tapRequest: (found) => { if (found) this.attempt(this.city?.findAnimal() ?? { ok: true }); else this.view.requestTapped(); },
         ghost: () => this.view.ghostMoved(),
         placeHere: () => { this.confirmPlacement(); },
         roads: (tiles, remove) => this.applyRoads(tiles, remove),
@@ -138,7 +140,9 @@ export class Game {
   applySettings(): void {
     this.audio.setMusic(this.settings.music);
     this.audio.setSound(this.settings.sound);
-    if (this.scene) this.scene.dayNight = this.settings.dayNight;
+    if (!this.scene) return;
+    this.scene.dayNight = this.settings.dayNight;
+    this.scene.weatherOn = this.settings.weather;
   }
 
   // ---- Menu and cities ------------------------------------------------------
@@ -172,6 +176,14 @@ export class Game {
     this.clock.release('menu');
     this.view.cityChanged();
     if (this.city.state.pendingEvent) this.view.cityEvent({ type: 'layout' });
+    this.scene.fireworks.onBurst = () => this.audio.play('firework');
+    this.scene.weather.onFlash = () => this.audio.play('thunder');
+  }
+
+  /** Fireworks over whatever the player is looking at. */
+  celebrate(seconds: number): void {
+    if (this.inMenu) return;
+    this.scene.fireworks.start(this.scene.rig.x, this.scene.rig.y, seconds);
   }
 
   private listen(city: City | null): void {
@@ -186,7 +198,17 @@ export class Game {
       case 'completed': this.audio.play(e.upgrade ? 'upgrade' : 'complete'); this.scene.burst(e.building, 0xfff2b0); break;
       case 'demolished': this.audio.play('demolish'); this.scene.burst(e.building, 0xb9a48c); break;
       case 'research': this.audio.play('research'); break;
-      case 'stage': case 'finished': this.audio.play('stage'); break;
+      case 'stage': case 'finished': this.audio.play('stage'); this.celebrate(5); break;
+      case 'combo': {
+        this.audio.play('combo');
+        this.scene.floatText(e.building, `${e.combo.name}!`, '#ffe07a');
+        for (const id of this.city?.grid.combos.get(e.combo.id) ?? []) { const b = this.city?.byId(id); if (b) this.scene.burst(b, 0xffe07a); }
+        break;
+      }
+      case 'request':
+        this.audio.play(e.phase === 'done' ? 'good' : e.phase === 'new' ? 'request' : 'click');
+        if (e.phase === 'done') { const b = this.city?.byId(e.request.building); if (b) { this.scene.burst(b, 0xffb3c0); this.scene.floatText(b, `+$${e.reward.toLocaleString('en-US')}`, '#ffe07a'); } }
+        break;
       case 'mission': case 'achievement': case 'relief': this.audio.play('good'); break;
       case 'event': this.audio.play('event'); break;
       case 'zone': this.audio.play('coin'); break;
@@ -212,6 +234,7 @@ export class Game {
     if (!this.view) return 0;
     this.watchPerformance(ms);
     this.view.frame();
+    this.audio.setRain(this.inMenu || !this.clock.running ? 0 : this.scene.weather.rain);
     if (this.inMenu) return 1;
     this.clock.advance(ms);
     if (this.clock.running) {
@@ -268,9 +291,11 @@ export class Game {
     this.scene.setMode(mode);
     this.view.modeChanged();
   }
-  startPlacing(def: BuildingDef): void {
-    const spot = this.scene.nearestSpot(def, 0);
+  /** `near`: suggest a spot close to this building instead of the middle of the screen. */
+  startPlacing(def: BuildingDef, near?: Building): void {
+    const spot = this.scene.nearestSpot(def, 0, near);
     this.setMode({ kind: 'place', def, rot: 0, shown: true, ...spot });
+    if (near) this.scene.focusBuilding(near);
     this.scene.refreshGhost();
     this.view.ghostMoved();
   }

@@ -1,4 +1,6 @@
+import { COMBOS } from '../../data/combos.ts';
 import { ACHIEVEMENTS } from '../../data/missions.ts';
+import { stageDef } from '../../data/stages.ts';
 import type { City } from '../../sim/City.ts';
 import { bar, button, h, icon, num, price } from '../dom.ts';
 import type { Panel, Ui } from '../Ui.ts';
@@ -24,14 +26,29 @@ export function missions(ui: Ui): Panel {
     const got = city.state.achievements.includes(a.id);
     return h('div', { class: `row ${got ? 'done' : 'locked'}` }, icon(got ? 'trophy' : 'lock'), h('span', { class: 'row-text' }, h('b', {}, a.name), h('small', {}, a.description)), got ? icon('check') : null);
   });
+  /** The collection: what has been found, what can be tried, what comes later. */
+  const combos = (): HTMLElement[] => [
+    h('p', { class: 'note' }, 'Some buildings do better side by side. Every combo you find pays once and keeps earning while it stands.'),
+    ...COMBOS.map((c) => {
+      const found = city.state.combos.includes(c.id);
+      const active = city.grid.combos.get(c.id)?.size ?? 0;
+      const later = c.stage > city.state.stage && !found;
+      return h('div', { class: `row ${found ? 'done' : later ? 'locked' : ''}` }, icon(later ? 'lock' : c.icon),
+        h('span', { class: 'row-text' }, h('b', {}, c.name), h('small', {}, c.recipe),
+          h('small', { class: 'reward' }, later ? `From the ${stageDef(c.stage).name} stage` : `+${Math.round(c.bonus * 100)}% for everyone in it${active ? `, ${active} buildings now` : ''}`)),
+        found ? icon('check') : null);
+    }),
+  ];
+  const TABS = { missions: list, combos, achievements: badges } as const;
+  const tab = (): keyof typeof TABS => (ui.tab.missions in TABS ? ui.tab.missions as keyof typeof TABS : 'missions');
   return {
     id: 'missions', title: 'Missions', icon: 'scroll',
-    key: () => `${ui.tab.missions}|${city.state.achievements.length}|${ui.tab.missions === 'missions' ? city.openMissions().map((m) => `${m.def.id}${m.done}${num(m.value)}`).join() : ''}`,
+    key: () => `${ui.tab.missions}|${city.state.stage}|${city.state.combos.length}|${ui.tab.missions === 'combos' ? [...city.grid.combos].map(([id, m]) => id + m.size).join() : ''}|${city.state.achievements.length}|${ui.tab.missions === 'missions' ? city.openMissions().map((m) => `${m.def.id}${m.done}${num(m.value)}`).join() : ''}`,
     render: () => [
-      h('div', { class: 'tabs two', role: 'tablist' }, ([['missions', 'Missions', 'scroll'], ['achievements', `Achievements ${city.state.achievements.length}/${ACHIEVEMENTS.length}`, 'trophy']] as const).map(([id, label, pic]) => h('button', {
+      h('div', { class: 'tabs', role: 'tablist' }, ([['missions', 'Missions', 'scroll'], ['combos', 'Combos', 'link', `${city.state.combos.length}/${COMBOS.length}`], ['achievements', 'Awards', 'trophy', `${city.state.achievements.length}/${ACHIEVEMENTS.length}`]] as const).map(([id, label, pic, count]) => h('button', {
         type: 'button', role: 'tab', class: 'tab', 'data-id': `tab-${id}`, 'aria-selected': String(ui.tab.missions === id), onclick: () => { ui.tab.missions = id; ui.refreshPanel(true); },
-      }, icon(pic), h('span', {}, label)))),
-      h('div', { class: 'rows' }, ui.tab.missions === 'missions' ? list() : badges()),
+      }, icon(pic), h('span', {}, label, count ? h('small', {}, count) : null)))),
+      h('div', { class: 'rows' }, TABS[tab()]()),
     ],
   };
 }

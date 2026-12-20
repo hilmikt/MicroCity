@@ -47,6 +47,16 @@ export const ICONS: Record<string, string> = {
   gift: '...rr..rr.../..r..rr..r../...rrrrrr.../.yyyyrryyyy./.yyyyrryyyY./..pppprrppp./..pppprrppP./..pppprrppP./..pppprrppP./..pppprrppP./..PPPPRRPPP./............',
   minus: '............/............/............/............/.wwwwwwwwww./.wwwwwwwwww./.WWWWWWWWWW./............/............/............/............/............',
   plus: '............/.....ww...../.....ww...../.....ww...../.....ww...../.wwwwwwwwww./.wwwwwwwwww./.....WW...../.....WW...../.....WW...../.....WW...../............',
+  cloud: '............/............/....www...../...wwwww..../..wwwwwwww../.wwwwwwwwww./wwwwwwwwwwww/wwwwwwwwwwWW/.WWWWWWWWWW./............/............/............',
+  rain: '....www...../...wwwww..../..wwwwwwww../.wwwwwwwwwWw/wwwwwwwwwWWW/.WWWWWWWWWW./............/..b...b...b./.bb..bb..bb./.b...b...b../............/...b...b....',
+  storm: '....sss...../...sssss..../..ssssssss../.sssssssssSs/ssssssssSSSS/.SSSSyySSSS./....yyy...../...yyyyy..../.....yyy..../....yy....../....y......./............',
+  snow: '.....bb...../..b..bb..b../...b.bb.b.../.b..bbbb..b./..bb.bb.bb../bbbbbwwbbbbb/bbbbbwwbbbbb/..bb.bb.bb../.b..bbbb..b./...b.bb.b.../..b..bb..b../.....bb.....',
+  sand: '............/..tttttttt../............/tttttttttt../............/...tttttttt./............/.ttttttttt../............/....ttttttt./..ttttttt.../............',
+  chat: '............/.wwwwwwwwww./wwwwwwwwwwww/wwrrwwwrrwww/wwrrrwrrrwww/wwrrrrrrrwww/wwwrrrrrwwww/wwwwrrrwwwww/wwwwwrwwwwwW/.wwwwwwwwWW./...www....../...ww.......',
+  paw: '............/...tt..tt.../..ttt..ttt../..ttt..ttt../tt.tt..tt.tt/ttt......ttt/ttt.tttt.ttt/.t.tttttt.t./..tttttttt../..ttttttTT../...ttttTT.../............',
+  link: '.nnnnn....../.nnnnn....../.nnnnnn...../.nnnnnnn..../.nnnnNNooooo/.....NNooooo/......oooooo/.....ooooooo/.......ooooO/.......ooooO/.......OOOOO/............',
+  leaf: '.........nn./......nnnnn./....nnnnnnN./...nnnnnwnN./..nnnnnwnnN./..nnnnwnnnN./.nnnnwnnnN../.nnnwnnnnN../.nnwnnnNN.../..wNNNN...../.T........../T...........',
+  eye: '............/............/....wwww..../..wwwwwwww../.wwwBBBBwww./wwwBBkkBBwww/wwwBBkkBBwww/.wwwBBBBwww./..wwwwwwww../....wwww..../............/............',
   save: '............/.bbbbbbbbb../.bwwwwwwbbb./.bwwwwwwbbb./.bwwwwwwbbb./.bbbbbbbbbb./.bbWWWWWWbb./.bbWSSWWWbb./.bbWSSWWWbb./.bbWSSWWWbb./.BBBBBBBBBB./............',
 };
 

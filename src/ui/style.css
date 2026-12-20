@@ -85,6 +85,13 @@
 #ui .speed button:hover { background: var(--night-2); }
 #ui .speed button[aria-pressed="true"] { background: var(--gold); color: var(--ink); }
 
+#ui .wish { pointer-events: auto; display: flex; align-items: center; gap: 9px; min-height: 46px; padding: 3px 12px 5px 8px; background: #ffe9ee; border-bottom: 4px solid #d98a9a; line-height: 1.1; box-shadow: 0 calc(var(--px) * -1) 0 var(--ink), 0 var(--px) 0 var(--ink), calc(var(--px) * -1) 0 0 var(--ink), var(--px) 0 0 var(--ink); animation: pop .2s steps(3); }
+#ui .wish:hover { background: #fff5f7; }
+.wish span { display: flex; flex-direction: column; gap: 2px; }
+.wish b { font-size: 16px; white-space: nowrap; }
+#ui .wish small { color: #7a3848; }
+.placing .wish { display: none !important; }
+
 /* ---- Bottom bar ---------------------------------------------------------- */
 .bottom { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 11px calc(11px + var(--edge)); display: flex; justify-content: center; }
 .tools { display: flex; gap: 10px; pointer-events: auto; max-width: 100%; }
@@ -126,7 +133,7 @@
 
 /* ---- Drawers ------------------------------------------------------------- */
 .drawer { pointer-events: auto; position: absolute; top: 84px; right: 12px; bottom: calc(var(--bar-h) + 20px + var(--edge)); width: 400px; display: flex; flex-direction: column; background: var(--paper); animation: slide-in .16s steps(4); }
-.drawer-building, .drawer-zone { bottom: auto; max-height: calc(100dvh - 84px - var(--bar-h) - 20px - var(--edge)); }
+.drawer-building, .drawer-zone, .drawer-request { bottom: auto; max-height: calc(100dvh - 84px - var(--bar-h) - 20px - var(--edge)); }
 @keyframes slide-in { from { transform: translateX(40px); opacity: 0; } }
 .has-drawer .speed { right: 426px; }
 .panel-head { display: flex; align-items: center; gap: 10px; padding: 2px 4px 2px 12px; background: var(--night); color: #fff; }
@@ -134,11 +141,17 @@
 .panel-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px; display: flex; flex-direction: column; gap: 11px; touch-action: pan-y; scrollbar-color: var(--paper-3) transparent; scrollbar-width: thin; }
 .panel-body h3 { font-size: 17px; color: #7a3f1c; margin-top: 4px; }
 .note { color: var(--soft); font-size: 15px; }
+.quote { display: flex; flex-direction: column; gap: 6px; }
+.quote p { font-size: 17px; }
+#ui .quote small { color: var(--soft); }
+.sky-line { display: flex; align-items: center; gap: 10px; background: #dfe9ee; padding: 8px 10px !important; }
+.sky-line b, .sky-line small { display: block; }
 .note.lock { display: flex; align-items: center; gap: 10px; }
 
 .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; position: sticky; top: -12px; margin: -12px -12px 0; padding: 12px; background: var(--paper); z-index: 2; }
 .tabs.two { grid-template-columns: 1fr 1fr; }
 #ui .tab { min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 7px; background: var(--paper-2); font-size: 15px; font-weight: 600; border-bottom: 4px solid var(--paper-3); }
+#ui .tab small { display: block; font-weight: 400; }
 #ui .tab[aria-selected="true"] { background: var(--night); color: #fff; border-bottom-color: var(--gold); }
 
 .cards { display: flex; flex-direction: column; gap: 12px; padding: 0 3px 4px; }
@@ -276,6 +289,7 @@
 #ui .switch span { position: relative; width: 30px; height: 30px; margin-left: 0; background: var(--paper); border: 3px solid var(--ink); }
 #ui .switch[aria-checked="true"]::before { background: var(--green); }
 #ui .switch[aria-checked="true"] span { margin-left: 46px; }
+.switches { display: flex; flex-direction: column; gap: 14px; }
 .dialog.tall { max-height: min(640px, 100%); overflow: hidden; }
 .scroll { overflow-y: auto; min-height: 0; padding: 3px; }
 .choices { display: flex; flex-direction: column; gap: 14px; padding: 2px 3px; }
@@ -328,7 +342,8 @@
   .tools { gap: 8px; width: 100%; }
   #ui .tool { flex: 1 1 0; width: auto; min-width: 0; height: 58px; font-size: 12.5px; gap: 3px; border-bottom-width: 4px; }
   .bottom { padding: 0 8px calc(8px + var(--edge)); }
-  .drawer, .drawer-building, .drawer-zone { top: auto; left: 8px; right: 8px; width: auto; bottom: calc(var(--bar-h) + 6px + var(--edge)); max-height: min(60dvh, 560px); animation-name: slide-up; }
+  .has-drawer .wish { display: none !important; }
+  .drawer, .drawer-building, .drawer-zone, .drawer-request { top: auto; left: 8px; right: 8px; width: auto; bottom: calc(var(--bar-h) + 6px + var(--edge)); max-height: min(60dvh, 560px); animation-name: slide-up; }
   .drawer-build, .drawer-economy, .drawer-research, .drawer-missions, .drawer-overview { height: min(56dvh, 520px); }
   @keyframes slide-up { from { transform: translateY(40px); opacity: 0; } }
   .mode-bar { flex-direction: column; align-items: stretch; gap: 10px; }
@@ -371,6 +386,7 @@
   #ui .tool { font-size: 11.5px; letter-spacing: -.3px; }
   .tools { gap: 6px; }
   .stats { grid-template-columns: 1fr; }
+  .field.slider input { width: 108px; }
   #ui .mode-actions .btn { font-size: 15px; gap: 5px; padding-left: 4px; padding-right: 4px; }
   #ui .mode-actions .btn .ic { zoom: .7; }
   #ui .tab { gap: 4px; font-size: 14px; }
@@ -418,7 +434,7 @@
   .bottom { justify-content: flex-start; padding-bottom: calc(7px + var(--edge)); }
   .tools { width: auto; gap: 8px; }
   .speed, .placing .speed { top: calc(100dvh - 57px - var(--edge)); right: 10px; }
-  .drawer, .drawer-building, .drawer-zone { left: auto; right: 10px; top: 64px; bottom: 8px; width: min(370px, 50vw); height: auto; max-height: none; animation-name: slide-in; }
+  .drawer, .drawer-building, .drawer-zone, .drawer-request { left: auto; right: 10px; top: 64px; bottom: 8px; width: min(370px, 50vw); height: auto; max-height: none; animation-name: slide-in; }
   .has-drawer .speed { display: none; }
   .has-drawer .tools { width: calc(50vw - 30px); gap: 6px; }
   .has-drawer .tool { flex: 1 1 0 !important; width: auto !important; min-width: 0; }
@@ -427,6 +443,8 @@
   .placing .speed { top: 64px; }
   .tutorial { top: 64px; left: 11px; right: auto; width: 280px; }
   .toasts { top: 64px; }
+  .has-drawer .toasts { left: 25vw; top: 118px; max-width: 46vw; }
+  .switches { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
   .dialog { width: min(600px, 100%); padding: 12px 16px; gap: 10px; }
   .dialog h2 { font-size: 22px; }
   .layer-menu { justify-content: flex-start; padding-left: 5vw; background: linear-gradient(90deg, rgb(22 20 44 / 72%), rgb(22 20 44 / 12%) 70%); }

@@ -1,4 +1,4 @@
-export type Sfx = 'click' | 'open' | 'place' | 'road' | 'complete' | 'coin' | 'error' | 'demolish' | 'upgrade' | 'stage' | 'event' | 'good' | 'research';
+export type Sfx = 'click' | 'open' | 'place' | 'road' | 'complete' | 'coin' | 'error' | 'demolish' | 'upgrade' | 'stage' | 'event' | 'good' | 'research' | 'combo' | 'request' | 'firework' | 'thunder';
 
 const midi = (n: number): number => 440 * 2 ** ((n - 69) / 12);
 /** Four gentle chords (bass, then voices), eight beats each. */
@@ -22,6 +22,8 @@ export class AudioEngine {
   private melody = 3;
   private hostEnabled: boolean;
   private suspended = false;
+  private rain: { gain: GainNode; src: AudioBufferSourceNode } | null = null;
+  private rainLevel = 0;
   private music = 0.5;
   private sound = 0.7;
 
@@ -101,6 +103,34 @@ export class AudioEngine {
     src.start(at);
   }
 
+  /** A soft hiss while it rains. 0 = dry, 1 = pouring. */
+  setRain(level: number): void {
+    const want = Math.round(level * 20) / 20;
+    if (want === this.rainLevel || !this.ctx || !this.sfxBus) return;
+    this.rainLevel = want;
+    const t = this.ctx.currentTime;
+    if (!this.rain && want > 0) {
+      const n = this.ctx.sampleRate * 2;
+      const buffer = this.ctx.createBuffer(1, n, this.ctx.sampleRate);
+      const d = buffer.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buffer;
+      src.loop = true;
+      const band = this.ctx.createBiquadFilter();
+      band.type = 'bandpass';
+      band.frequency.value = 1500;
+      band.Q.value = 0.4;
+      const gain = this.ctx.createGain();
+      gain.gain.value = 0;
+      src.connect(band).connect(gain).connect(this.sfxBus);
+      src.start();
+      this.rain = { gain, src };
+    }
+    this.rain?.gain.gain.setTargetAtTime(want * 0.07, t, 0.4);
+    if (want === 0 && this.rain) { this.rain.src.stop(t + 2); this.rain = null; }
+  }
+
   play(name: Sfx): void {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running' || this.sound === 0 || !this.hostEnabled) return;
@@ -119,6 +149,10 @@ export class AudioEngine {
       case 'upgrade': [67, 71, 74, 79].forEach((n, i) => s('square', n, i * 0.06, 0.14, 0.09)); break;
       case 'research': [69, 76, 81, 88].forEach((n, i) => s('sine', n, i * 0.09, 0.4, 0.22)); break;
       case 'event': s('triangle', 64, 0, 0.18, 0.3); s('triangle', 69, 0.16, 0.3, 0.3); break;
+      case 'combo': [67, 72, 76, 79, 84].forEach((n, i) => { s('triangle', n, i * 0.065, 0.3, 0.24); s('square', n + 12, i * 0.065, 0.1, 0.04); }); break;
+      case 'request': s('sine', 76, 0, 0.12, 0.24); s('sine', 81, 0.12, 0.24, 0.24); break;
+      case 'firework': this.noise(t, 0.5, 0.2, 500 + Math.random() * 500); s('sine', 46, 0, 0.25, 0.2, 34); break;
+      case 'thunder': this.noise(t + 0.9, 2.4, 0.35, 170); break;
       case 'good': [72, 79].forEach((n, i) => s('triangle', n, i * 0.1, 0.25, 0.26)); break;
       case 'stage': [60, 64, 67, 72, 67, 72, 76, 79].forEach((n, i) => { s('square', n, i * 0.13, 0.3, 0.09); s('triangle', n - 12, i * 0.13, 0.35, 0.25); }); break;
     }

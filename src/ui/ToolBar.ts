@@ -108,8 +108,11 @@ export class ToolBar {
       bad = !spot.ok || !afford;
       title = `${m.def.name} ${price(cost)}`;
       const land = game.landBonus(m.def.id, m.x, m.y, m.rot);
-      const bonus = land > 1.001 ? `Land bonus +${Math.round((land - 1) * 100)}%` : '';
-      line = !spot.ok ? spot.reason : !afford ? 'Not enough money.' : clearing > 0 ? `Includes ${price(clearing)} to clear the land` : bonus || 'Good spot';
+      const gains = spot.ok ? city.combosAt(m.def, m.x, m.y, m.rot).map((c) => `${c.name} +${Math.round(c.bonus * 100)}%`) : [];
+      if (land > 1.001) gains.unshift(`Land bonus +${Math.round((land - 1) * 100)}%`);
+      if (spot.ok && city.grantsRequest(m.def, m.x, m.y, m.rot)) gains.unshift('Grants the request');
+      const bonus = gains.slice(0, 2).join(', ');
+      line = !spot.ok ? spot.reason : !afford ? 'Not enough money.' : bonus || (clearing > 0 ? `Includes ${price(clearing)} to clear the land` : 'Good spot');
       this.confirm?.setAttribute('aria-disabled', String(bad));
     } else {
       title = m.kind === 'road' ? `Roads ${price(ROAD_COST)} a tile` : 'Remove roads';

@@ -22,6 +22,10 @@ export class CameraRig {
   private target: { x: number; y: number; zoom: number } | null = null;
   private anchor: { sx: number; sy: number; wx: number; wy: number; zoom: number } | null = null;
 
+  /** Screen size in device pixels. */
+  get width(): number { return this.w; }
+  get height(): number { return this.h; }
+
   /** Far enough out to see the whole map with a little room around it. */
   get minZoom(): number { return Math.min(this.density, Math.max(0.3 * this.density, Math.min(this.w / 1400, this.h / 900))); }
   get maxZoom(): number { return MAX_CSS * this.density; }

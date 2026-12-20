@@ -6,12 +6,20 @@ import type { City } from '../sim/City.ts';
 import { currentTerrain, footprint } from '../sim/grid.ts';
 import type { Building } from '../sim/state.ts';
 import { ICONS, TERRAIN, applyFrame, frameInfo, hasFrame, queueAssets, registerFrames, smokePoints } from './atlas.ts';
+import { requestDef } from '../data/requests.ts';
+import { CLIMATES } from '../data/weather.ts';
+import { climateOf, seasonOn, weatherNow } from '../sim/weather.ts';
 import { CameraRig } from './CameraRig.ts';
-import { NOON, lightAt, multiply, type Light } from './daylight.ts';
+import { DUSK, NOON, blend, lightAt, multiply, type Light } from './daylight.ts';
 import { drawOrder, type Footprint } from './depth.ts';
+import { Fireworks } from './Fireworks.ts';
 import { toTile, toWorld } from './iso.ts';
+import { ParkLife } from './ParkLife.ts';
 import { PointerInput } from './PointerInput.ts';
-import { Traffic, type Agent } from './traffic.ts';
+import { SkinPainter, type Skin } from './skin.ts';
+import { SkyLife } from './SkyLife.ts';
+import { DIRS, Traffic, type Agent } from './traffic.ts';
+import { WeatherLayer } from './WeatherLayer.ts';
 
 export type Mode =
   | { kind: 'view' }
@@ -26,6 +34,8 @@ export interface SceneHooks {
   tapBuilding(b: Building): void;
   tapZone(id: number): void;
   tapGround(): void;
+  /** The open request was tapped: its home, or the animal everyone is looking for. */
+  tapRequest(found: boolean): void;
   /** The ghost moved, or its validity changed. */
   ghost(): void;
   /** A mouse click on the map while placing. */
@@ -47,9 +57,10 @@ interface Visual {
   wy: number;
 }
 interface Puff { img: Phaser.GameObjects.Image; life: number; span: number; vx: number; vy: number; grow: number; alpha: number }
-interface AgentView { img: Phaser.GameObjects.Image; light: Phaser.GameObjects.Image | null }
+interface AgentView { img: Phaser.GameObjects.Image; light: Phaser.GameObjects.Image | null; dog: Phaser.GameObjects.Image | null }
+interface Boat { img: Phaser.GameObjects.Image; x: number; y: number; tx: number; ty: number; dir: number }
 
-const DEPTH = { terrain: -1e6, road: -9e5, zones: -8e5, ground: -7e5, fx: 1e5, shadow: 1.5e5, ghostTiles: 2e5, ghost: 2.1e5, icon: 3e5, text: 4e5 } as const;
+const DEPTH = { terrain: -1e6, road: -9e5, zones: -8e5, ground: -7e5, fx: 1e5, shadow: 1.5e5, weather: 1.6e5, sky: 1.7e5, fireworks: 1.8e5, ghostTiles: 2e5, ghost: 2.1e5, icon: 3e5, text: 4e5 } as const;
 const LOCKED_TINT = 0x9aa3c9;
 const CLOSED_TINT = 0xa9a6b4;
 /** Slight differences in wall colour, so a street of the same house does not look copied. */
@@ -57,9 +68,8 @@ const HOME_TONES = [0xffffff, 0xffdfc2, 0xffd0c4, 0xe9ffd9, 0xffffff, 0xeadcff, 
 const GREEN = 0x9be36f;
 const RED = 0xf0655a;
 const GOLD = 0xffd75e;
-const FARM_WALKS: Record<string, readonly [number, number, number][]> = {
-  small_farm: [[6, 58, 52]], large_farm: [[6, 42, 60], [52, 90, 84]], dairy_farm: [[8, 56, 47]],
-};
+/** CSS pixels around an animal that still count as tapping it. */
+const CATCH = 30;
 
 /** Draws the city and turns pointer gestures into intentions. Holds no game rules. */
 export class CityScene extends Phaser.Scene {
@@ -69,6 +79,10 @@ export class CityScene extends Phaser.Scene {
   showcase = false;
   selected: number | null = null;
   dayNight = true;
+  /** Rain, snow and the colours of the seasons. */
+  weatherOn = true;
+  weather!: WeatherLayer;
+  fireworks!: Fireworks;
   /** Lower on weak devices: fewer agents and particles. */
   quality: 1 | 0.5 = 1;
   pointer!: PointerInput;
@@ -81,8 +95,15 @@ export class CityScene extends Phaser.Scene {
   private ranks = new Map<number, number>();
   private traffic = new Traffic();
   private agentViews = new Map<Agent, AgentView>();
-  private workers: { img: Phaser.GameObjects.Image; b: Building; walk: readonly [number, number, number]; phase: number }[] = [];
-  private boats: { img: Phaser.GameObjects.Image; x: number; y: number; tx: number; ty: number }[] = [];
+  private parks!: ParkLife;
+  private sky!: SkyLife;
+  private skins!: SkinPainter;
+  private animal!: Phaser.GameObjects.Image;
+  private wish!: Phaser.GameObjects.Image;
+  private fresh = true;
+  private readonly calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private boats: Boat[] = [];
+  private water: number[] = [];
   private puffs: Puff[] = [];
   private spare: Phaser.GameObjects.Image[] = [];
   private bubbles = new Map<number, Phaser.GameObjects.Image>();
@@ -128,7 +149,14 @@ export class CityScene extends Phaser.Scene {
       this.nightVeil = this.add.rectangle(0, 320, 4000, 3000, 0x1d2244).setDepth(DEPTH.shadow).setAlpha(0);
     }
     for (let i = 0; i < 4; i++) this.addCloud(i);
-    for (let i = 0; i < 2; i++) this.boats.push({ img: this.sprite('boat'), x: 1.5 + i * 2, y: 14 + i * 2.4, tx: 3, ty: 14 });
+    const make = (frame: string): Phaser.GameObjects.Image => this.sprite(frame);
+    this.parks = new ParkLife(make);
+    this.sky = new SkyLife(make, DEPTH.sky);
+    this.skins = new SkinPainter(this);
+    this.weather = new WeatherLayer(this, DEPTH.weather);
+    this.fireworks = new Fireworks(this, DEPTH.fireworks);
+    this.animal = this.sprite('cat_0').setVisible(false);
+    this.wish = this.add.image(0, 0, 'icons', ICONS.names.indexOf('chat')).setDepth(DEPTH.icon + 1).setVisible(false);
     this.pointer = new PointerInput(this.game.canvas, this.rig, {
       dragKind: (sx, sy, touch) => this.dragKind(sx, sy, touch),
       toolStart: (sx, sy) => this.toolStart(sx, sy),
@@ -156,10 +184,16 @@ export class CityScene extends Phaser.Scene {
     this.selected = null;
     this.layoutDirty = true;
     this.lightKey = '';
-    for (const v of this.agentViews.values()) { v.img.destroy(); v.light?.destroy(); }
+    for (const v of this.agentViews.values()) this.dropAgent(v);
     this.agentViews.clear();
     this.traffic = new Traffic();
+    this.sky.clear();
+    this.fireworks.stop();
+    this.boats.forEach((b) => b.img.destroy());
+    this.boats = [];
+    this.fresh = true;
   }
+  private dropAgent(v: AgentView): void { v.img.destroy(); v.light?.destroy(); v.dog?.destroy(); }
   markLayout(): void { this.layoutDirty = true; }
 
   setMode(mode: Mode): void {
@@ -246,11 +280,10 @@ export class CityScene extends Phaser.Scene {
       this.visuals.delete(key);
     }
     for (const [id, b] of this.bubbles) if (!city?.byId(id)) { b.destroy(); this.bubbles.delete(id); }
-    this.workers.forEach((w) => w.img.destroy());
-    this.workers = [];
-    for (const b of city?.state.buildings ?? []) {
-      for (const walk of (b.status !== 'building' && !b.off && FARM_WALKS[b.def]) || []) this.workers.push({ img: this.sprite('person_0_x_0'), b, walk, phase: (b.id * 0.37) % 1 });
-    }
+    this.parks.rebuild(city?.state.buildings ?? []);
+    this.water = [];
+    for (let t = 0; t < MAP_SIZE * MAP_SIZE; t++) if (terrainAt(tileX(t), tileY(t)) === 'water' && !occupied[t] && !road[t]) this.water.push(t);
+    this.launchBoats();
     this.traffic.setNetwork(city?.grid.network ?? new Uint8Array(MAP_SIZE * MAP_SIZE));
     this.drawZones();
     this.drawGround();
@@ -427,10 +460,22 @@ export class CityScene extends Phaser.Scene {
       return;
     }
     if (!this.city || this.showcase) return;
+    if (this.tapRequest(sx, sy)) return;
     const b = this.buildingAt(sx, sy);
     if (b) { this.hooks.tapBuilding(b); return; }
     if (inBounds(t.x, t.y) && !this.city.state.zones.includes(zoneIdAt(t.x, t.y))) { this.hooks.tapZone(zoneIdAt(t.x, t.y)); return; }
     this.hooks.tapGround();
+  }
+
+  private tapRequest(sx: number, sy: number): boolean {
+    for (const [img, lift, found] of [[this.animal, 6, true], [this.wish, 0, false]] as const) {
+      if (!img.visible) continue;
+      const p = this.rig.toScreen(img.x, img.y - lift);
+      if (Math.hypot(p.x - sx, p.y - sy) > CATCH * this.rig.density) continue;
+      this.hooks.tapRequest(found);
+      return true;
+    }
+    return false;
   }
 
   private hover(sx: number, sy: number): void {
@@ -543,6 +588,7 @@ export class CityScene extends Phaser.Scene {
     this.rig.update(real);
     this.rig.apply(this.cameras.main);
     this.keepReadable();
+    this.updateWeather(real * pace, real);
     this.updateLight();
     this.updateBuildings();
     this.updateTraffic(real * pace);
@@ -561,9 +607,28 @@ export class CityScene extends Phaser.Scene {
     this.iconScale = Math.min(2, Math.max(1, 1.1 / css));
   }
 
+  private updateWeather(seconds: number, real: number): void {
+    const s = this.city?.state;
+    const show = s && this.weatherOn && !this.showcase;
+    const climate = s ? climateOf(s) : 'temperate';
+    this.weather.set(show ? weatherNow(s) : 'clear', this.fresh);
+    this.weather.update(seconds, real, this.rig, this.light.lamps, this.calm);
+    const season = show && CLIMATES[climate].seasons ? seasonOn(this.city?.day ?? 1) : 'spring';
+    const skin: Skin = season === 'autumn' ? 'autumn' : season === 'winter' ? 'snow' : 'base';
+    this.skins.want(this.quality === 1 || skin === 'base' ? skin : this.skins.current);
+    // A city that is being opened should not change colour while it is watched.
+    do this.skins.step(); while (this.fresh && this.skins.busy);
+    this.fresh = false;
+    this.sky.update(real, this.clock, { day: this.light.lamps < 0.3, fair: this.weather.kind === 'clear' || this.weather.kind === 'cloudy', tint: this.light.tint, quality: this.quality });
+    this.fireworks.update(real, this.quality);
+  }
+
   private updateLight(): void {
     const hour = this.city?.hour ?? 11;
-    const raw = this.dayNight ? lightAt(hour) : NOON;
+    const sun = this.dayNight ? lightAt(hour) : NOON;
+    // The sky dims for fireworks, whatever the hour.
+    const day = this.fireworks.dusk > 0 && sun.lamps < DUSK.lamps ? blend(sun, DUSK, this.fireworks.dusk * 0.85) : sun;
+    const raw: Light = { tint: this.weather.shade(day.tint), lamps: day.lamps, sky: this.weather.shade(day.sky) };
     const key = `${raw.tint}|${raw.lamps.toFixed(2)}|${raw.sky}`;
     if (key === this.lightKey) return;
     this.lightKey = key;
@@ -581,8 +646,9 @@ export class CityScene extends Phaser.Scene {
       v.img.setTint(v.locked ? locked : multiply(off ? closed : tint, home));
       v.light?.setAlpha(off || v.building?.status === 'building' ? 0 : lamps).setVisible(lamps > 0.02);
     }
-    for (const a of this.agentViews.values()) { a.img.setTint(tint); a.light?.setAlpha(lamps).setVisible(lamps > 0.02); }
-    for (const w of this.workers) w.img.setTint(tint);
+    for (const a of this.agentViews.values()) { a.img.setTint(tint); a.dog?.setTint(tint); a.light?.setAlpha(lamps).setVisible(lamps > 0.02); }
+    this.parks.tint(tint);
+    this.animal.setTint(tint);
     for (const b of this.boats) b.img.setTint(tint);
     for (const c of this.clouds) c.img.setTint(tint);
   }
@@ -618,6 +684,23 @@ export class CityScene extends Phaser.Scene {
       if (b.id === this.selected) this.pointerImg.setVisible(true).setPosition(v.wx, top - 22 + bob - (problem || b.status !== 'active' ? 10 : 0));
     }
     if (this.selected === null) this.pointerImg.setVisible(false);
+    this.updateRequest(bob, fade);
+  }
+
+  /** A heart over the home that asked, and the animal if one is lost. */
+  private updateRequest(bob: number, fade: boolean): void {
+    const r = this.showcase ? null : this.city?.state.request;
+    const def = r ? requestDef(r.id) : undefined;
+    const home = r ? this.visuals.get(`b${r.building}`) : undefined;
+    this.wish.setVisible(home !== undefined);
+    if (r && home) this.wish.setPosition(home.wx, home.wy - Math.max(6, frameInfo(home.frame).ay) - 14 + bob).setScale(this.iconScale * 1.25).setAlpha(fade ? 0.6 : 1);
+    const lost = r && def?.kind === 'find' && def.sprite;
+    this.animal.setVisible(Boolean(lost));
+    if (!r || !lost) return;
+    applyFrame(this.animal, `${lost}_${Math.floor(this.clock * 2.5) % 5 === 0 ? 1 : 0}`);
+    const p = toWorld(r.x, r.y);
+    const hop = Math.max(0, Math.sin(this.clock * 2.2)) ** 8 * 4;
+    this.animal.setPosition(p.x, p.y - Math.round(hop)).setDepth(this.groundDepth(r.x + 0.5, r.y + 0.5, 0, 0));
   }
 
   private problemIcon(city: City, b: Building): string | null {
@@ -647,14 +730,15 @@ export class CityScene extends Phaser.Scene {
     }
     this.traffic.update(seconds);
     const alive = new Set(this.traffic.agents);
-    for (const [a, v] of this.agentViews) if (!alive.has(a)) { v.img.destroy(); v.light?.destroy(); this.agentViews.delete(a); }
+    for (const [a, v] of this.agentViews) if (!alive.has(a)) { this.dropAgent(v); this.agentViews.delete(a); }
+    const walker = this.weather.wet ? 'rainy' : 'person';
     const step = Math.floor(this.clock * 6) % 4;
     for (const a of this.traffic.agents) {
       let v = this.agentViews.get(a);
       const dir = 'eswn'[a.heading] as string;
-      const frame = a.kind === 'car' ? `car_${a.look}_${dir}` : `person_${a.look}_${a.heading % 2 ? 'y' : 'x'}_${seconds === 0 ? 0 : [0, 1, 0, 2][step]}`;
+      const frame = a.kind === 'car' ? `car_${a.look}_${dir}` : `${walker}_${a.look}_${a.heading % 2 ? 'y' : 'x'}_${seconds === 0 ? 0 : [0, 1, 0, 2][step]}`;
       if (!v) {
-        v = { img: this.sprite(frame).setTint(this.light.tint), light: a.kind === 'car' ? this.sprite(frame).setAlpha(this.light.lamps) : null };
+        v = { img: this.sprite(frame).setTint(this.light.tint), light: a.kind === 'car' ? this.sprite(frame).setAlpha(this.light.lamps) : null, dog: a.kind === 'person' && Math.random() < 0.14 ? this.sprite(`dog_${Number(a.look) % 3}_x_0`).setTint(this.light.tint) : null };
         this.agentViews.set(a, v);
       }
       applyFrame(v.img, frame);
@@ -662,18 +746,15 @@ export class CityScene extends Phaser.Scene {
       const p = toWorld(a.x - 0.5, a.y - 0.5);
       const depth = this.groundDepth(a.x, a.y, a.heading % 2 ? 0 : a.kind === 'car' ? 0.2 : 0, a.heading % 2 ? (a.kind === 'car' ? 0.2 : 0) : 0);
       v.img.setPosition(p.x, p.y).setDepth(depth);
+      if (v.dog) {
+        const [dx, dy] = DIRS[a.heading];
+        const q = toWorld(a.x + dx * 0.16 - 0.5, a.y + dy * 0.16 - 0.5);
+        applyFrame(v.dog, `dog_${Number(a.look) % 3}_${a.heading % 2 ? 'y' : 'x'}_${seconds === 0 ? 0 : step % 2}`);
+        v.dog.setPosition(q.x, q.y).setDepth(depth + (dx + dy) * 0.01);
+      }
       if (v.light && hasFrame(`${frame}_n`)) { applyFrame(v.light, `${frame}_n`); v.light.setPosition(p.x, p.y).setDepth(depth + 0.01).setVisible(this.light.lamps > 0.02); } else v.light?.setVisible(false);
     }
-    for (const w of this.workers) {
-      w.phase = (w.phase + seconds * 0.025) % 1;
-      const [from, to, row] = w.walk;
-      const out = w.phase < 0.5;
-      const along = from + (to - from) * (out ? w.phase * 2 : 2 - w.phase * 2);
-      const [u, q] = w.b.rot ? [row, along] : [along, row];
-      const p = toWorld(w.b.x + u / 32 - 0.5, w.b.y + q / 32 - 0.5);
-      applyFrame(w.img, `person_${w.b.id % 6}_${w.b.rot ? 'y' : 'x'}_${seconds === 0 ? 0 : [0, 1, 0, 2][step]}`);
-      w.img.setPosition(p.x, p.y).setDepth((this.ranks.get(w.b.id) ?? 0) * 10 + 0.5).setVisible(this.light.lamps < 0.7);
-    }
+    this.parks.update(seconds, step, (b) => (this.ranks.get(b.id) ?? 0) * 10, { out: this.light.lamps < 0.7, wet: this.weather.wet });
   }
 
   /** Depth of a small object standing on open ground at a map position. */
@@ -726,10 +807,8 @@ export class CityScene extends Phaser.Scene {
       const dx = b.tx - b.x;
       const dy = b.ty - b.y;
       const d = Math.hypot(dx, dy);
-      if (d < 0.1) {
-        const spots = [[1.5, 12.5], [2.5, 14.5], [4.5, 15.5], [1.5, 17.5], [3.5, 16.5], [1.5, 15.5], [4.5, 14]] as const;
-        [b.tx, b.ty] = spots[Math.floor(Math.random() * spots.length)] as readonly [number, number];
-      } else { b.x += (dx / d) * seconds * 0.12; b.y += (dy / d) * seconds * 0.12; }
+      if (d < 0.02) this.steer(b);
+      else { const go = Math.min(d, seconds * 0.12); b.x += (dx / d) * go; b.y += (dy / d) * go; }
       const p = toWorld(b.x - 0.5, b.y - 0.5);
       b.img.setPosition(p.x, p.y + Math.round(Math.sin(this.clock * 1.6 + b.y)) * 0.5).setDepth(this.groundDepth(b.x, b.y, 0, 0));
     }
@@ -741,6 +820,33 @@ export class CityScene extends Phaser.Scene {
       const reach = Math.max(0, 1 - Math.abs(c.shadow.x) / 640);
       c.shadow.setAlpha(this.light.lamps > 0.5 ? 0 : 0.11 * Math.min(1, reach * 3));
     }
+  }
+
+  /** Boats live on open water: never under a bridge, never through a dock. */
+  private launchBoats(): void {
+    const open = new Set(this.water);
+    this.boats = this.boats.filter((b) => open.has(tileIndex(Math.floor(b.x), Math.floor(b.y))) || (b.img.destroy(), false));
+    const want = Math.min(6, Math.floor(this.water.length / 14));
+    while (this.boats.length < want) {
+      const t = this.water[Math.floor(Math.random() * this.water.length)] as number;
+      const [x, y] = [tileX(t) + 0.5, tileY(t) + 0.5];
+      this.boats.push({ img: this.sprite('boat').setTint(this.light.tint), x, y, tx: x, ty: y, dir: Math.floor(Math.random() * 4) });
+    }
+    for (const b of this.boats) if (!open.has(tileIndex(Math.floor(b.tx), Math.floor(b.ty)))) { b.tx = Math.floor(b.x) + 0.5; b.ty = Math.floor(b.y) + 0.5; }
+  }
+  private steer(b: Boat): void {
+    const x = Math.floor(b.tx);
+    const y = Math.floor(b.ty);
+    const open = [0, 1, 2, 3].filter((d) => {
+      const [dx, dy] = DIRS[d as 0 | 1 | 2 | 3];
+      return inBounds(x + dx, y + dy) && this.water.includes(tileIndex(x + dx, y + dy));
+    });
+    if (open.length === 0) return;
+    const ahead = open.filter((d) => d !== (b.dir + 2) % 4);
+    if (!ahead.includes(b.dir) || Math.random() < 0.3) b.dir = (ahead.length ? ahead : open)[Math.floor(Math.random() * (ahead.length || open.length))] as number;
+    const [dx, dy] = DIRS[b.dir as 0 | 1 | 2 | 3];
+    b.tx = x + dx + 0.5;
+    b.ty = y + dy + 0.5;
   }
 
   /** Overlays that change every frame: ghost tiles, road preview, hover, water glints. */
@@ -756,10 +862,8 @@ export class CityScene extends Phaser.Scene {
       g.fillStyle(0xe4f6f4, a * 0.8 * (1 - this.light.lamps * 0.5)).fillRect(s.x - 2, s.y, 4, 1);
     }
     if (this.glints.length < 16 && Math.random() < 0.25) {
-      const x = Math.random() * 7;
-      const y = 9 + Math.random() * 11;
-      const t = { x: Math.floor(x), y: Math.floor(y) };
-      if (terrainAt(t.x, t.y) === 'water' && !this.visuals.has(`t${tileIndex(t.x, t.y)}`)) { const p = toWorld(x, y); this.glints.push({ x: Math.round(p.x), y: Math.round(p.y), t: 0 }); }
+      const t = this.water[Math.floor(Math.random() * this.water.length)];
+      if (t !== undefined) { const p = toWorld(tileX(t) + Math.random(), tileY(t) + Math.random()); this.glints.push({ x: Math.round(p.x), y: Math.round(p.y), t: 0 }); }
     }
 
     this.ghostImg.setVisible(m.kind === 'place' && m.shown);
@@ -782,8 +886,8 @@ export class CityScene extends Phaser.Scene {
   }
 
   /** Numbers for tests and the on-screen profiler. */
-  stats(): { sprites: number; agents: number; puffs: number } {
-    return { sprites: this.children.length, agents: this.traffic.agents.length, puffs: this.puffs.length };
+  stats(): { sprites: number; agents: number; puffs: number; parkLife: number; boats: number; skin: Skin } {
+    return { sprites: this.children.length, agents: this.traffic.agents.length, puffs: this.puffs.length, parkLife: this.parks.count, boats: this.boats.length, skin: this.skins.current };
   }
   agentPositions(): { x: number; y: number; tile: number }[] { return this.traffic.agents.map(({ x, y, tile }) => ({ x, y, tile })); }
   rankOf(id: number): number { return this.ranks.get(id) ?? -1; }

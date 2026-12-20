@@ -1,4 +1,6 @@
 import { STAGES, stageDef } from '../../data/stages.ts';
+import { CLIMATES, SEASON_NAMES, WEATHER } from '../../data/weather.ts';
+import { climateOf, seasonOn, weatherNow } from '../../sim/weather.ts';
 import type { ModifierKey } from '../../data/types.ts';
 import type { City } from '../../sim/City.ts';
 import type { HappinessKey, Metrics } from '../../sim/metrics.ts';
@@ -47,7 +49,7 @@ export function overview(ui: Ui): Panel {
     key: () => {
       const s = city.state;
       const m = city.metrics;
-      return [s.stage, s.finished, s.population, m.housing, Math.round(s.happiness), Math.round(m.happinessTarget), Math.round(m.net / 10), s.modifiers.map((x) => x.hours).join(), ...Object.values(m.happiness).map(percent), m.jobs].join('|');
+      return [s.stage, s.finished, weatherNow(s), city.day, s.population, m.housing, Math.round(s.happiness), Math.round(m.happinessTarget), Math.round(m.net / 10), s.modifiers.map((x) => x.hours).join(), ...Object.values(m.happiness).map(percent), m.jobs].join('|');
     },
     render: () => {
       const s = city.state;
@@ -59,6 +61,7 @@ export function overview(ui: Ui): Panel {
       const stat = (pic: string, label: string, v: string): HTMLElement => h('div', { class: 'stat' }, icon(pic, 1), h('span', {}, label), h('b', {}, v));
       return [
         h('div', { class: 'banner' }, icon('city', 3), h('div', {}, h('b', {}, `${s.name}, ${here.name}`), h('small', {}, here.tagline))),
+        h('p', { class: 'sky-line' }, icon(WEATHER[weatherNow(s)].icon), h('span', {}, h('b', {}, `${CLIMATES[climateOf(s)].seasons ? `${SEASON_NAMES[seasonOn(city.day)]}. ` : ''}${WEATHER[weatherNow(s)].name}`), h('small', {}, WEATHER[weatherNow(s)].note))),
         h('h3', {}, s.finished ? 'All goals reached' : next ? `To become a ${next.name}` : 'To complete your Metropolis'),
         s.finished
           ? h('p', { class: 'note' }, 'You have finished every stage. Keep building for as long as you like.')

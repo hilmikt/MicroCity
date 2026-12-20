@@ -89,6 +89,36 @@ function person(m: Model, axis: 'x' | 'y', frame: number, [shirt, trousers, hair
   m.box(15, 15, 6.4, 17, 17, 8.4, { ramp: R.skin, outline: false, tex: (c) => (c.face === 'top' || c.v >= 8 ? { ramp: R[hair], tone: 0.3 } : { tone: 0.8 }) });
 }
 
+/** Small four-legged animal walking along an axis. The picture is centred on the tile. */
+function critter(m: Model, axis: 'x' | 'y', frame: number, coat: RampName, o: { long: number; leg: number; tail: 'up' | 'flat'; ears: RampName; sit?: boolean }): void {
+  const put = (a0: number, b0: number, z0: number, a1: number, b1: number, z1: number, mat: Material): void => {
+    if (axis === 'x') m.box(16 + a0, 16 + b0, z0, 16 + a1, 16 + b1, z1, mat); else m.box(16 + b0, 16 + a0, z0, 16 + b1, 16 + a1, z1, mat);
+  };
+  const L = o.long / 2;
+  const fur = soft(coat, 0.6);
+  const s = frame === 0 ? 0 : 0.7;
+  if (o.sit) {
+    put(-L, -1, 0, L * 0.5, 1, o.leg + 2.2, fur);
+    put(L * 0.2, -0.9, 0, L * 0.8, 0.9, o.leg + 3, fur);
+  } else {
+    for (const [a, d] of [[-L + 0.2, s], [L - 1, -s]] as const) for (const b of [-0.9, 0.3]) put(a + (b < 0 ? d : -d), b, 0, a + 0.8 + (b < 0 ? d : -d), b + 0.6, o.leg, soft(coat, -0.4));
+    put(-L, -1, o.leg, L, 1, o.leg + 2, fur);
+  }
+  const hz = o.leg + (o.sit ? 2.6 : 1.4);
+  const ha = o.sit ? L * 0.1 : L - 0.6;
+  put(ha, -1.1, hz, ha + 2.2, 1.1, hz + 2.2, fur);
+  put(ha + 0.2, -1.1, hz + 2.2, ha + 0.9, -0.4, hz + 3.1, soft(o.ears, 0.2));
+  put(ha + 0.2, 0.4, hz + 2.2, ha + 0.9, 1.1, hz + 3.1, soft(o.ears, 0.2));
+  if (o.tail === 'up') put(-L - 0.6, -0.3, o.leg + 1, -L + 0.1, 0.4, o.leg + 4 + (frame ? 0.8 : 0), fur);
+  else put(-L - 1.6, -0.3 + (frame ? 0.5 : 0), o.leg + 1.2, -L, 0.4 + (frame ? 0.5 : 0), o.leg + 2, fur);
+}
+
+/** A pedestrian's umbrella: a shallow dome on a stick. */
+function umbrella(m: Model, colour: RampName): void {
+  m.box(17, 15.8, 4, 17.4, 16.2, 10, soft('slate'));
+  m.tube(16.6, 16, 9.4, 12, 4.2, 0.5, plain(colour, 0.7));
+}
+
 // ---- Construction -----------------------------------------------------------
 
 function site(m: Model, n: number, stage: number): void {
@@ -168,6 +198,17 @@ export function worldSprites(): Entry[] {
   }
   OUTFITS.forEach((o, i) => { for (const axis of ['x', 'y'] as const) for (let f = 0; f < 3; f++) out.push([`person_${i}_${axis}_${f}`, solo((m) => person(m, axis, f, o))]); });
 
+  const RAINWEAR = ['red', 'blue', 'gold', 'teal', 'purple', 'green'] as const;
+  OUTFITS.forEach((o, i) => { for (const axis of ['x', 'y'] as const) for (let f = 0; f < 3; f++) out.push([`rainy_${i}_${axis}_${f}`, solo((m) => { person(m, axis, f, o); umbrella(m, RAINWEAR[i] as RampName); })]); });
+
+  const DOGS = [['wood', 'soil'], ['white', 'wood'], ['slate', 'slate']] as const;
+  DOGS.forEach(([coat, ears], i) => { for (const axis of ['x', 'y'] as const) for (let f = 0; f < 2; f++) out.push([`dog_${i}_${axis}_${f}`, solo((m) => critter(m, axis, f, coat, { long: 4.4, leg: 1.2, tail: 'up', ears }))]); });
+  for (let f = 0; f < 2; f++) {
+    out.push([`cat_${f}`, solo((m) => critter(m, 'x', f, 'orange', { long: 5.4, leg: 1.6, tail: 'up', ears: 'orange', sit: true }))]);
+    out.push([`puppy_${f}`, solo((m) => critter(m, 'y', f, 'sand', { long: 5.4, leg: 1.6, tail: 'up', ears: 'wood', sit: true }))]);
+    out.push([`duck_${f}`, solo((m) => { const c = f ? 'white' : 'sand'; m.blob(16, 16, 1, 2.6, 1.6, soft(c, 0.5), 1.7).blob(18, 16, 3, 1.2, 1.3, soft(f ? 'white' : 'green', 0.4)).box(19, 15.6, 2.6, 20.2, 16.4, 3.2, soft('orange', 0.6)); })]);
+  }
+
   out.push(['lamp', solo((m) => { m.box(15.3, 15.3, 0, 16.7, 16.7, 1.6, soft('slate')).box(15.6, 15.6, 1.6, 16.4, 16.4, 14, soft('slate', -0.6)).box(14.8, 14.8, 14, 17.2, 17.2, 16.6, { ...glow('gold', 0xfff0bd), outline: false }).box(14.6, 14.6, 16.6, 17.4, 17.4, 17.4, soft('slate')); })]);
   out.push(['for_sale', solo((m) => { m.box(15.4, 15.6, 0, 16.6, 16.4, 12, soft('wood')); m.box(7, 16.4, 9, 25, 17.4, 21, { ramp: R.wood, tex: (c) => (c.face === 'left' && c.v > 9 && c.v < 20 && c.u > 7 && c.u < 24 ? { ramp: R.cream, tone: 0.4 } : { tone: 0.6 }) }); })]);
   out.push(['boat', solo((m) => { m.hip(9, 13, 0, 23, 19, 3, -1.4, plain('wood', 0.4)); m.box(15.6, 15.6, 3, 16.4, 16.4, 18, soft('wood')); m.shed(16.6, 15.7, 4.5, 22, 16.3, 12, 'x', plain('white', 0.6)).box(11, 15.7, 5, 15.2, 16.3, 11, plain('red', 0.7)); })]);
@@ -175,6 +216,17 @@ export function worldSprites(): Entry[] {
   const flat = (draw: (m: Model) => void): Sprite => { const m = new Model(1, 1); draw(m); return render(m); };
   for (const [i, r] of [1.6, 2.6, 3.8, 4.8].entries()) out.push([`puff_${i}`, flat((m) => m.blob(16, 16, 6, r, r * 0.9, { ramp: R.white, outline: false }))]);
   out.push(['pointer', flat((m) => m.hip(11, 11, 0, 21, 21, 1, -3, plain('gold')).tube(16, 16, 1, 12, 1.2, 6, plain('gold', 0.4)))]);
+
+  // Birds seen from afar: two wing positions, heading east.
+  for (let f = 0; f < 2; f++) out.push([`bird_${f}`, flat((m) => { const w = soft('white', 0.6); const z = f ? 3.4 : 0.4; m.box(14.6, 15.6, 2, 17.6, 16.4, 2.8, w).box(15.4, 13, z, 16.8, 15.6, z + 0.7, w).box(15.4, 16.4, z, 16.8, 19, z + 0.7, w); })]);
+  out.push(['balloon', (() => {
+    const m = new Model(2, 2);
+    const canvas: Material = { ramp: R.red, tex: (c) => { const a = Math.atan2(c.p[1] - 32, c.p[0] - 32); return { ramp: [R.red, R.cream, R.gold, R.cream][(Math.floor(((a + Math.PI) / (Math.PI * 2)) * 16) + 16) % 4]!, tone: 0.2 }; } };
+    m.blob(32, 32, 40, 12.5, 15, canvas).tube(32, 32, 20, 30, 3.4, 9.6, canvas);
+    for (const [x, y] of [[29.6, 29.6], [34, 29.6], [29.6, 34], [34, 34]] as const) m.box(x, y, 12, x + 0.5, y + 0.5, 21, soft('soil'));
+    m.box(29, 29, 6, 35, 35, 12, plain('wood', 0.4));
+    return render(m);
+  })()]);
 
   const cloud = (seed: number): Sprite => {
     const m = new Model(4, 4);

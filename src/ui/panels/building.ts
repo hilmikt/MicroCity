@@ -41,7 +41,7 @@ export function buildingPanel(ui: Ui, id: number): Panel {
       const b = get();
       const r = city.metrics.reports.get(id);
       if (!b || !r) return '';
-      return [b.level, b.status, b.off, confirming, Math.floor((b.left / Math.max(1, b.total)) * 20), Math.round(r.output), Math.round(r.revenue), r.residents, percent(r.staffing), r.jobs, city.canUpgrade(b).ok,
+      return [b.level, b.status, b.off, confirming, Math.floor((b.left / Math.max(1, b.total)) * 20), Math.round(r.output), Math.round(r.revenue), r.residents, percent(r.staffing), r.jobs, r.comboBonus, city.canUpgrade(b).ok,
         city.state.treasury >= city.upgradeCost(b), city.refundFor(b), city.upgradeCost(b), problems().length].join('|');
     },
     render: () => {
@@ -65,6 +65,7 @@ export function buildingPanel(ui: Ui, id: number): Panel {
         if (r.powerUse) stats.push(stat('power', 'Uses power', num(r.powerUse)));
         if (r.waterUse) stats.push(stat('water', 'Uses water', num(r.waterUse)));
         if (r.landBonus > 1.001) stats.push(stat('land', 'Land bonus', `+${Math.round((r.landBonus - 1) * 100)}%`));
+        for (const c of city.combosOf(id)) stats.push(stat('link', c.name, `+${Math.round(c.bonus * 100)}%`));
         if (r.operating && !def.residents) stats.push(stat('chart', 'Efficiency', percent(r.efficiency)));
       }
       const can = city.canUpgrade(b);
