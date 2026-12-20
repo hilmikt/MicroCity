@@ -214,3 +214,26 @@ test('the map can be dragged, zoomed and explored', async ({ page }) => {
   await page.waitForTimeout(600);
   expect((await view()).zoom).toBeGreaterThan(b.zoom * 1.2);
 });
+
+test('the map keeps filling the screen after a resize and after the slow-device fallback', async ({ page }) => {
+  await continueCity(page, town);
+  /** How far the canvas on the page is from the screen size. */
+  const picture = (): Promise<Record<string, number>> => page.evaluate(() => {
+    const r = document.querySelector('canvas')?.getBoundingClientRect();
+    return { width: Math.round(r?.width ?? 0) - innerWidth, height: Math.round(r?.height ?? 0) - innerHeight };
+  });
+  const fits = { width: 0, height: 0 };
+  await expect.poll(picture).toEqual(fits);
+  const size = page.viewportSize() ?? { width: 800, height: 600 };
+  await page.setViewportSize({ width: size.width - 60, height: size.height - 90 });
+  await expect.poll(picture).toEqual(fits);
+  await page.setViewportSize(size);
+  await expect.poll(picture).toEqual(fits);
+  // Feed the performance watcher slow frames, as a slow phone would.
+  await page.evaluate(() => {
+    const game = window.microcity.game as unknown as { watchPerformance(ms: number): void };
+    for (let i = 0; i < 500; i++) game.watchPerformance(40);
+  });
+  expect(await page.evaluate(() => window.microcity.game.scene.rig.density)).toBe(1);
+  await expect.poll(picture).toEqual(fits);
+});

@@ -8,7 +8,7 @@ Version 1.0.0, tested on 20 December 2026 on Windows 10 with an Intel HD 620 int
 | --- | --- |
 | Type check | Clean |
 | Unit tests (Vitest) | 78 of 78 pass |
-| Browser tests (Playwright) | 43 of 43 pass |
+| Browser tests (Playwright) | 45 of 45 pass |
 | Playables bundle rules | Pass, with two notes about recommended file size |
 
 Run all of it again with `npm run verify`.
@@ -48,6 +48,7 @@ Automatic players play whole games through the same rules as a person (`npm run 
 - Windows left the controls behind them reachable by keyboard.
 - Some button colors were below the contrast target.
 - The demo city behind the menu had a building standing in water.
+- On slow devices the lower quality mode drew the map at twice its size, so most of it was off screen.
 - The game gave no advice about rebuilding denser homes, which the last goal depends on.
 
 ## Not tested

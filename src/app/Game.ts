@@ -113,8 +113,9 @@ export class Game {
       if (w < 1 || h < 1) return;
       this.density = Math.min(this.lowPower ? 1 : 2, Math.max(1, window.devicePixelRatio || 1));
       const first = this.scene.rig.density === 1 && this.phaser.scale.width === 320;
-      this.phaser.scale.setZoom(1 / this.density);
       this.phaser.scale.resize(Math.round(w * this.density), Math.round(h * this.density));
+      // After the resize: Phaser's resize leaves the size on the page alone when the zoom is 1.
+      this.phaser.scale.setZoom(1 / this.density);
       this.scene.rig.resize(Math.round(w * this.density), Math.round(h * this.density), this.density);
       if (first) this.scene.rig.frameStart();
     };

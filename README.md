@@ -2,6 +2,8 @@
 
 MicroCity is an isometric pixel-art city builder made for YouTube Playables. You start with a Town Hall, a short road and $10,000, and grow a Settlement into a Metropolis of 25,000 people.
 
+**[Play it in your browser](https://hilmikt.github.io/MicroCity/)**
+
 ![A growing town in MicroCity](docs/screenshots/town.png)
 
 | Metropolis at night | On a phone |
