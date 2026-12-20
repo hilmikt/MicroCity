@@ -1,11 +1,12 @@
 import * as Phaser from 'phaser';
 import { buildingDef } from '../data/buildings.ts';
 import type { BuildingDef } from '../data/types.ts';
-import { MAP_SIZE, ZONES, ZONE_SIZE, inBounds, terrainAt, tileIndex, tileX, tileY, zoneIdAt } from '../data/world.ts';
+import { DEFAULT_MAP, mapDef, type WorldMap } from '../data/maps.ts';
+import { MAP_SIZE, ZONE_SIZE, inBounds, tileIndex, tileX, tileY, zoneIdAt } from '../data/world.ts';
 import type { City } from '../sim/City.ts';
 import { currentTerrain, footprint } from '../sim/grid.ts';
 import type { Building } from '../sim/state.ts';
-import { ICONS, TERRAIN, applyFrame, frameInfo, hasFrame, queueAssets, registerFrames, smokePoints } from './atlas.ts';
+import { ICONS, TERRAIN, applyFrame, frameInfo, hasFrame, queueAssets, registerFrames, smokePoints, terrainKey } from './atlas.ts';
 import { requestDef } from '../data/requests.ts';
 import { CLIMATES } from '../data/weather.ts';
 import { climateOf, seasonOn, weatherNow } from '../sim/weather.ts';
@@ -14,6 +15,7 @@ import { DUSK, NOON, blend, lightAt, multiply, type Light } from './daylight.ts'
 import { drawOrder, type Footprint } from './depth.ts';
 import { Fireworks } from './Fireworks.ts';
 import { toTile, toWorld } from './iso.ts';
+import { LandmarkLife } from './LandmarkLife.ts';
 import { ParkLife } from './ParkLife.ts';
 import { PointerInput } from './PointerInput.ts';
 import { SkinPainter, type Skin } from './skin.ts';
@@ -83,12 +85,15 @@ export class CityScene extends Phaser.Scene {
   weatherOn = true;
   weather!: WeatherLayer;
   fireworks!: Fireworks;
+  sights!: LandmarkLife;
   /** Lower on weak devices: fewer agents and particles. */
   quality: 1 | 0.5 = 1;
   pointer!: PointerInput;
 
   private readonly hooks: SceneHooks;
   private city: City | null = null;
+  private map: WorldMap = mapDef(DEFAULT_MAP);
+  private ground!: Phaser.GameObjects.Image;
   private layoutDirty = true;
   private visuals = new Map<string, Visual>();
   private roads = new Map<number, Phaser.GameObjects.Image>();
@@ -137,7 +142,7 @@ export class CityScene extends Phaser.Scene {
 
   create(): void {
     registerFrames(this.textures);
-    this.add.image(0, 0, 'terrain').setDisplayOrigin(TERRAIN.ax, TERRAIN.ay).setDepth(DEPTH.terrain).setName('terrain');
+    this.ground = this.add.image(0, 0, terrainKey(this.map.id)).setDisplayOrigin(TERRAIN.ax, TERRAIN.ay).setDepth(DEPTH.terrain);
     this.zoneLayer = this.add.graphics().setDepth(DEPTH.zones);
     this.groundLayer = this.add.graphics().setDepth(DEPTH.ground);
     this.liveLayer = this.add.graphics().setDepth(DEPTH.ghostTiles);
@@ -152,6 +157,7 @@ export class CityScene extends Phaser.Scene {
     const make = (frame: string): Phaser.GameObjects.Image => this.sprite(frame);
     this.parks = new ParkLife(make);
     this.sky = new SkyLife(make, DEPTH.sky);
+    this.sights = new LandmarkLife(this, make, DEPTH.fx);
     this.skins = new SkinPainter(this);
     this.weather = new WeatherLayer(this, DEPTH.weather);
     this.fireworks = new Fireworks(this, DEPTH.fireworks);
@@ -179,6 +185,9 @@ export class CityScene extends Phaser.Scene {
 
   setCity(city: City | null, showcase = false): void {
     this.city = city;
+    this.map = city?.map ?? mapDef(DEFAULT_MAP);
+    this.ground.setTexture(terrainKey(this.map.id)).setDisplayOrigin(TERRAIN.ax, TERRAIN.ay);
+    this.sights.clear();
     this.showcase = showcase;
     this.mode = { kind: 'view' };
     this.selected = null;
@@ -242,10 +251,10 @@ export class CityScene extends Phaser.Scene {
     for (let t = 0; t < MAP_SIZE * MAP_SIZE; t++) {
       const x = tileX(t);
       const y = tileY(t);
-      const terrain = city ? currentTerrain(city.state, t) : terrainAt(x, y);
+      const terrain = city ? currentTerrain(city.state, t) : this.map.terrain[t];
       if (occupied[t] || road[t] || (terrain !== 'forest' && terrain !== 'rock')) continue;
       const variant = (x * 7 + y * 13 + ((x * y) % 5)) % 4;
-      put(`t${t}`, `${terrain}_${variant}`, x, y, -(t + 1), !this.showcase && !city?.state.zones.includes(zoneIdAt(x, y)), null);
+      put(`t${t}`, `${terrain === 'forest' ? this.treesAt(x, y) : this.map.rocks}_${variant}`, x, y, -(t + 1), !this.showcase && !city?.state.zones.includes(zoneIdAt(x, y)), null);
     }
     for (const b of city?.state.buildings ?? []) put(`b${b.id}`, this.buildingFrame(b), b.x, b.y, b.id, false, b);
 
@@ -258,8 +267,10 @@ export class CityScene extends Phaser.Scene {
       const is = (i: number, j: number): boolean => inBounds(i, j) && road[tileIndex(i, j)] === 1;
       const mask = Number(is(x, y - 1)) | (Number(is(x + 1, y)) << 1) | (Number(is(x, y + 1)) << 2) | (Number(is(x - 1, y)) << 3);
       let img = this.roads.get(t);
-      if (!img) { img = this.sprite('road_0').setDepth(DEPTH.road); this.roads.set(t, img); }
-      applyFrame(img, `road_${mask}`);
+      if (!img) { img = this.sprite('road_0'); this.roads.set(t, img); }
+      // Bridges hang a little over the water in front of them, so nearer ones are drawn later.
+      applyFrame(img, `${this.map.terrain[t] === 'water' ? 'bridge' : 'road'}_${mask}`);
+      img.setDepth(DEPTH.road + x + y);
       const p = toWorld(x, y);
       img.setPosition(p.x, p.y);
       if ((x + y) % 2 === 0 && mask !== 15) {
@@ -282,12 +293,20 @@ export class CityScene extends Phaser.Scene {
     for (const [id, b] of this.bubbles) if (!city?.byId(id)) { b.destroy(); this.bubbles.delete(id); }
     this.parks.rebuild(city?.state.buildings ?? []);
     this.water = [];
-    for (let t = 0; t < MAP_SIZE * MAP_SIZE; t++) if (terrainAt(tileX(t), tileY(t)) === 'water' && !occupied[t] && !road[t]) this.water.push(t);
+    for (let t = 0; t < MAP_SIZE * MAP_SIZE; t++) if (this.map.terrain[t] === 'water' && !occupied[t] && !road[t]) this.water.push(t);
     this.launchBoats();
+    this.sights.rebuild(city?.state.buildings ?? []);
     this.traffic.setNetwork(city?.grid.network ?? new Uint8Array(MAP_SIZE * MAP_SIZE));
     this.drawZones();
     this.drawGround();
     this.lightKey = '';
+  }
+
+  /** Palms instead of cacti where an oasis is close. */
+  private treesAt(x: number, y: number): WorldMap['trees'] {
+    if (this.map.trees !== 'cactus') return this.map.trees;
+    for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (inBounds(x + i, y + j) && this.map.terrain[tileIndex(x + i, y + j)] === 'water') return 'palm';
+    return 'cactus';
   }
 
   private buildingFrame(b: Building): string {
@@ -321,7 +340,7 @@ export class CityScene extends Phaser.Scene {
     this.signs = [];
     const city = this.city;
     if (!city || this.showcase) return;
-    for (const z of ZONES) {
+    for (const z of this.map.zones) {
       if (city.state.zones.includes(z.id)) continue;
       const x = (z.id % 4) * ZONE_SIZE;
       const y = Math.floor(z.id / 4) * ZONE_SIZE;
@@ -468,10 +487,11 @@ export class CityScene extends Phaser.Scene {
   }
 
   private tapRequest(sx: number, sy: number): boolean {
-    for (const [img, lift, found] of [[this.animal, 6, true], [this.wish, 0, false]] as const) {
+    // Animals stand in the middle of their tile, half a tile below the corner that positions the picture.
+    for (const [img, down, found] of [[this.animal, 12, true], [this.wish, 0, false]] as const) {
       if (!img.visible) continue;
-      const p = this.rig.toScreen(img.x, img.y - lift);
-      if (Math.hypot(p.x - sx, p.y - sy) > CATCH * this.rig.density) continue;
+      const p = this.rig.toScreen(img.x, img.y + down);
+      if (Math.hypot(p.x - sx, p.y - sy) > Math.max(CATCH * this.rig.density, 10 * this.rig.zoom)) continue;
       this.hooks.tapRequest(found);
       return true;
     }
@@ -613,9 +633,11 @@ export class CityScene extends Phaser.Scene {
     const climate = s ? climateOf(s) : 'temperate';
     this.weather.set(show ? weatherNow(s) : 'clear', this.fresh);
     this.weather.update(seconds, real, this.rig, this.light.lamps, this.calm);
-    const season = show && CLIMATES[climate].seasons ? seasonOn(this.city?.day ?? 1) : 'spring';
-    const skin: Skin = season === 'autumn' ? 'autumn' : season === 'winter' ? 'snow' : 'base';
-    this.skins.want(this.quality === 1 || skin === 'base' ? skin : this.skins.current);
+    const { seasons } = CLIMATES[climate];
+    const season = show && seasons ? seasonOn(this.city?.day ?? 1) : 'spring';
+    // High mountains are white by nature; that is not a matter of weather effects.
+    const skin: Skin = climate === 'alpine' || season === 'winter' ? 'snow' : season === 'autumn' ? 'autumn' : 'base';
+    this.skins.want(this.quality === 1 || skin === 'base' || !seasons ? skin : this.skins.current, seasons ? terrainKey(this.map.id) : null);
     // A city that is being opened should not change colour while it is watched.
     do this.skins.step(); while (this.fresh && this.skins.busy);
     this.fresh = false;
@@ -636,7 +658,8 @@ export class CityScene extends Phaser.Scene {
     const { tint, lamps } = raw;
     this.cameras.main.setBackgroundColor(raw.sky);
     if (this.nightVeil) this.nightVeil.setAlpha(lamps * 0.4);
-    (this.children.getByName('terrain') as Phaser.GameObjects.Image).setTint(tint);
+    this.ground.setTint(tint);
+    this.sights.tint(tint);
     const locked = multiply(tint, LOCKED_TINT);
     const closed = multiply(tint, CLOSED_TINT);
     for (const img of this.roads.values()) img.setTint(tint);
@@ -662,6 +685,7 @@ export class CityScene extends Phaser.Scene {
       const b = v.building;
       if (!b) continue;
       if (b.status === 'building') this.setFrame(v, this.buildingFrame(b));
+      else if (this.sights.moves(b)) this.setFrame(v, this.sights.frame(b, this.buildingFrame(b)));
       const tall = frameInfo(v.frame).ay > 34;
       v.img.setAlpha(fade && tall ? 0.45 : 1);
       if (v.light && fade && tall) v.light.setVisible(false); else if (v.light) v.light.setVisible(this.light.lamps > 0.02);
@@ -803,6 +827,7 @@ export class CityScene extends Phaser.Scene {
       p.img.setScale(1 + p.grow * t).setAlpha(p.alpha * (1 - t) ** 1.3);
     }
 
+    this.sights.update(seconds, city, { lamps: this.light.lamps, calm: this.calm, puff: (x, y) => this.puff(x, y, { vx: (Math.random() - 0.5) * 26, vy: -2 - Math.random() * 5, span: 2.4, grow: 1.6, alpha: 0.85, frame: 2 }) });
     for (const b of this.boats) {
       const dx = b.tx - b.x;
       const dy = b.ty - b.y;
@@ -826,7 +851,7 @@ export class CityScene extends Phaser.Scene {
   private launchBoats(): void {
     const open = new Set(this.water);
     this.boats = this.boats.filter((b) => open.has(tileIndex(Math.floor(b.x), Math.floor(b.y))) || (b.img.destroy(), false));
-    const want = Math.min(6, Math.floor(this.water.length / 14));
+    const want = Math.min(10, Math.floor(this.water.length / 14));
     while (this.boats.length < want) {
       const t = this.water[Math.floor(Math.random() * this.water.length)] as number;
       const [x, y] = [tileX(t) + 0.5, tileY(t) + 0.5];

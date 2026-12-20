@@ -1,4 +1,4 @@
-import { ROAD_COST } from '../data/buildings.ts';
+import { BRIDGE_COST, ROAD_COST, portrait } from '../data/buildings.ts';
 import { MISSIONS } from '../data/missions.ts';
 import { RESEARCH } from '../data/research.ts';
 import { tileIndex } from '../data/world.ts';
@@ -67,7 +67,7 @@ export class ToolBar {
       this.confirm.dataset['quiet'] = '1';
       const turn = button('Turn', () => game.rotateGhost(), { icon: 'rotate', class: 'blue' });
       turn.dataset['quiet'] = '1';
-      this.mode.replaceChildren(h('div', { class: 'mode-title' }, this.ui.picture(`${m.def.sprite}_1_0`, 56, 48), this.info), h('div', { class: 'mode-actions' }, done, turn, this.confirm));
+      this.mode.replaceChildren(h('div', { class: 'mode-title' }, this.ui.picture(portrait(m.def), 56, 48), this.info), h('div', { class: 'mode-actions' }, done, turn, this.confirm));
     } else {
       const pick = (kind: 'road' | 'unroad', label: string, pic: string): HTMLButtonElement => {
         const b = button(label, () => game.setMode({ kind }), { icon: pic, class: m.kind === kind ? 'gold' : 'blue' });
@@ -87,7 +87,8 @@ export class ToolBar {
       this.preview = `Remove ${n} ${n === 1 ? 'tile' : 'tiles'}`;
     } else {
       const good = tiles.filter((t) => city.canRoad(t.x, t.y).ok);
-      this.preview = `${good.length} ${good.length === 1 ? 'tile' : 'tiles'}: ${price(good.reduce((n, t) => n + city.roadCost(t.x, t.y), 0))}`;
+      const wet = good.filter((t) => city.map.terrain[tileIndex(t.x, t.y)] === 'water').length;
+      this.preview = `${good.length} ${good.length === 1 ? 'tile' : 'tiles'}${wet ? `, ${wet} on a bridge` : ''}: ${price(good.reduce((n, t) => n + city.roadCost(t.x, t.y), 0))}`;
     }
     this.refreshMode();
   }
@@ -109,14 +110,14 @@ export class ToolBar {
       title = `${m.def.name} ${price(cost)}`;
       const land = game.landBonus(m.def.id, m.x, m.y, m.rot);
       const gains = spot.ok ? city.combosAt(m.def, m.x, m.y, m.rot).map((c) => `${c.name} +${Math.round(c.bonus * 100)}%`) : [];
-      if (land > 1.001) gains.unshift(`Land bonus +${Math.round((land - 1) * 100)}%`);
+      if (Math.abs(land - 1) > 0.001) gains.unshift(`${land > 1 ? 'Land bonus +' : 'Poor land '}${Math.round((land - 1) * 100)}%`);
       if (spot.ok && city.grantsRequest(m.def, m.x, m.y, m.rot)) gains.unshift('Grants the request');
       const bonus = gains.slice(0, 2).join(', ');
       line = !spot.ok ? spot.reason : !afford ? 'Not enough money.' : bonus || (clearing > 0 ? `Includes ${price(clearing)} to clear the land` : 'Good spot');
       this.confirm?.setAttribute('aria-disabled', String(bad));
     } else {
       title = m.kind === 'road' ? `Roads ${price(ROAD_COST)} a tile` : 'Remove roads';
-      line = this.preview || (m.kind === 'road' ? 'Drag to lay. Two fingers move the map.' : 'Tap or drag over roads.');
+      line = this.preview || (m.kind === 'road' ? `Drag to lay. Bridges cost ${price(BRIDGE_COST)} a tile.` : 'Tap or drag over roads.');
     }
     const key = `${title}|${line}|${bad}`;
     if (this.info.dataset['key'] === key) return;

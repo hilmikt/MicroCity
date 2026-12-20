@@ -3,7 +3,10 @@ import { BUILDINGS, buildingDef } from '../../src/data/buildings.ts';
 import { ACHIEVEMENTS, MISSIONS } from '../../src/data/missions.ts';
 import { RESEARCH } from '../../src/data/research.ts';
 import { STAGES } from '../../src/data/stages.ts';
-import { MAP_SIZE, ZONES } from '../../src/data/world.ts';
+import { mapDef } from '../../src/data/maps.ts';
+import { MAP_SIZE } from '../../src/data/world.ts';
+
+const ZONES = mapDef('valley').zones;
 import { invariantErrors } from '../support/bot.ts';
 import { days, hours, newCity, starterCity } from './helpers.ts';
 

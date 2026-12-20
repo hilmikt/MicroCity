@@ -11,6 +11,7 @@ const ROWS = 160;
 
 interface Job {
   skin: Skin;
+  ground: string | null;
   table: Map<number, number>;
   todo: string[];
   done: { key: string; canvas: HTMLCanvasElement }[];
@@ -19,13 +20,15 @@ interface Job {
 }
 
 /**
- * Repaints the sprite pages and the terrain for a season. Every pixel of the artwork
+ * Repaints the sprite pages, and the terrain of maps with seasons, for a season. Every pixel of the artwork
  * comes from a fixed palette, so exact colour swaps are enough and no extra images
  * have to be shipped. Work is spread over many frames and shown all at once.
  */
 export class SkinPainter {
+  /** What the sprite pages look like now. */
   current: Skin = 'base';
-  private wanted: Skin = 'base';
+  /** Sheets that do not show their original colours at the moment. */
+  private readonly painted = new Map<string, Skin>();
   private job: Job | null = null;
   private readonly textures: Phaser.Textures.TextureManager;
   private readonly renderer: Phaser.Renderer.WebGL.WebGLRenderer | null;
@@ -36,20 +39,21 @@ export class SkinPainter {
     this.renderer = r.type === Phaser.WEBGL ? (r as Phaser.Renderer.WebGL.WebGLRenderer) : null;
   }
 
-  want(skin: Skin): void {
-    if (skin === this.wanted || !this.renderer) return;
-    this.wanted = skin;
+  /** `ground`: the terrain picture that changes with the sprites, or null if it never does. */
+  want(skin: Skin, ground: string | null): void {
+    if (!this.renderer || (this.job && this.job.skin === skin && this.job.ground === ground)) return;
     this.job = null;
-    if (skin === this.current) return;
+    const todo = [...(ground ? [ground] : []), ...PAGES.map((_, i) => pageKey(i))].filter((key) => (this.painted.get(key) ?? 'base') !== skin);
+    if (todo.length === 0) return;
     if (skin === 'base') {
-      for (const key of this.sheets()) this.upload(key, this.picture(key));
+      for (const key of todo) { this.upload(key, this.picture(key)); this.painted.delete(key); }
       this.current = 'base';
       return;
     }
     const swap = SWAPS[skin] ?? [];
     const table = new Map<number, number>();
     for (let i = 0; i < swap.length; i += 2) table.set(abgr(swap[i] as number), abgr(swap[i + 1] as number));
-    this.job = { skin, table, todo: this.sheets(), done: [], canvas: null, row: 0 };
+    this.job = { skin, ground, table, todo, done: [], canvas: null, row: 0 };
   }
 
   /** Does a little work. Call once per frame. */
@@ -58,7 +62,7 @@ export class SkinPainter {
     if (!job) return;
     const key = job.todo[0];
     if (key === undefined) {
-      for (const d of job.done) this.upload(d.key, d.canvas);
+      for (const d of job.done) { this.upload(d.key, d.canvas); this.painted.set(d.key, job.skin); }
       this.current = job.skin;
       this.job = null;
       return;
@@ -87,7 +91,6 @@ export class SkinPainter {
   }
   get busy(): boolean { return this.job !== null; }
 
-  private sheets(): string[] { return ['terrain', ...PAGES.map((_, i) => pageKey(i))]; }
   private picture(key: string): HTMLImageElement { return this.textures.get(key).getSourceImage() as HTMLImageElement; }
   /** Replaces the pixels on the graphics card. The loaded image stays as it is. */
   private upload(key: string, from: HTMLCanvasElement | HTMLImageElement): void {

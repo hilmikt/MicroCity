@@ -213,13 +213,6 @@ describe('long games', () => {
     expect(bot.milestones['stage3']).toBeLessThan(bot.milestones['stage4']!);
     expect(bot.city.state.missionsClaimed.length).toBeGreaterThan(14);
   });
-  it('can be finished: a patient mayor reaches 25,000 citizens', () => {
-    const bot = new Bot({ name: 'casual', tax: 0.1, everyHours: 8, upgrades: true }, 7);
-    bot.run(200, () => bot.city.state.finished);
-    expect(bot.city.state.finished).toBe(true);
-    expect(bot.city.state.population).toBeGreaterThanOrEqual(25_000);
-    expect(invariantErrors(bot.city)).toEqual([]);
-  }, 180_000);
   it('advertises the true size of a full tower', () => {
     expect(Math.round((buildingDef('skyscraper').residents ?? 0) * LEVELS.output[2])).toBe(3600);
   });

@@ -1,4 +1,6 @@
+import { LANDMARKS } from './buildings.ts';
 import { COMBOS } from './combos.ts';
+import { mapDef } from './maps.ts';
 import type { Stage } from './types.ts';
 import { TICKS_PER_DAY, type CityState } from '../sim/state.ts';
 import type { Metrics } from '../sim/metrics.ts';
@@ -25,6 +27,10 @@ const mission = (
   money: number, tech: number, progress: MissionDef['progress'],
 ): MissionDef => ({ id, name, description, stage, target, reward: { money, tech }, progress });
 
+/** Finished landmarks in the city. */
+const sights = (v: GoalView): number => v.state.buildings.filter((b) => b.level === 3 && LANDMARKS.some((d) => d.id === b.def)).length;
+const bridges = ({ state }: GoalView): number => { const { terrain } = mapDef(state.map); return state.roads.filter((t) => terrain[t] === 'water').length; };
+
 export const MISSIONS: readonly MissionDef[] = [
   mission('first_homes', 'First Homes', 'Finish three houses beside a road.', 1, 3, 500, 1, (v) => v.count('small_house', 'family_house')),
   mission('fresh_water', 'Fresh Water', 'Build a Water Well.', 1, 1, 300, 1, (v) => v.count('water_well')),
@@ -45,12 +51,14 @@ export const MISSIONS: readonly MissionDef[] = [
   mission('school_days', 'School Days', 'Build a School and a Clinic.', 2, 2, 5000, 4, (v) => Math.min(1, v.count('school')) + Math.min(1, v.count('clinic'))),
   mission('happy_town', 'Happy Town', 'Keep happiness above 75% for one full day.', 2, 24, 6000, 5, (v) => v.state.stats.happyHours),
   mission('moving_up', 'Moving Up', 'Upgrade five buildings.', 2, 5, 6000, 5, (v) => v.state.stats.upgrades),
+  mission('postcard', 'Worth a Postcard', 'Finish a landmark. Each one takes three phases.', 2, 1, 7000, 5, sights),
   mission('half_thousand', 'Five Hundred', 'Reach 500 citizens.', 2, 500, 10000, 6, (v) => v.state.population),
 
   mission('big_city_care', 'Big City Care', 'Build a Hospital.', 3, 1, 25000, 12, (v) => v.count('hospital')),
   mission('higher_learning', 'Higher Learning', 'Build a University.', 3, 1, 25000, 12, (v) => v.count('university')),
   mission('mass_transit', 'Mass Transit', 'Build two Bus Depots.', 3, 2, 25000, 12, (v) => v.count('bus_depot')),
   mission('profit_machine', 'Profit Machine', 'Earn at least $20,000 a day after expenses.', 3, 20000, 40000, 15, (v) => Math.max(0, v.metrics.net)),
+  mission('grand_tour', 'Grand Tour', 'Finish four landmarks.', 3, 4, 120000, 20, sights),
   mission('five_thousand', 'Five Thousand', 'Reach 5,000 citizens.', 3, 5000, 80000, 20, (v) => v.state.population),
 
   mission('skyline', 'Skyline', 'Build three Skyscrapers.', 4, 3, 200000, 30, (v) => v.count('skyscraper')),
@@ -84,5 +92,7 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
   { id: 'city_planner', name: 'City Planner', description: 'Find every neighborhood combo.', earned: (v) => v.state.combos.length >= COMBOS.length },
   { id: 'kind_heart', name: 'Kind Heart', description: 'Grant ten requests from citizens.', earned: (v) => v.state.stats.requestsDone >= 10 },
   { id: 'four_seasons', name: 'Four Seasons', description: 'Govern for a whole year of 40 days.', earned: (v) => v.state.tick >= 40 * TICKS_PER_DAY },
+  { id: 'bridge_builder', name: 'Bridge Builder', description: 'Have ten tiles of bridge.', earned: (v) => bridges(v) >= 10 },
+  { id: 'wonders', name: 'Six Wonders', description: 'Finish every landmark in one city.', earned: (v) => sights(v) >= LANDMARKS.length },
   { id: 'top_floor', name: 'Top Floor', description: 'Raise a Skyscraper to level 3.', earned: (v) => v.state.buildings.some((b) => b.def === 'skyscraper' && b.level === 3) },
 ];

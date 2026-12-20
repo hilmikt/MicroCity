@@ -2,12 +2,13 @@
 import { writeFileSync } from 'node:fs';
 import { homesFarmsShops } from './buildings1.ts';
 import { industryAndServices } from './buildings2.ts';
+import { landmarks } from './landmarks.ts';
 import { buildingDef } from '../../src/data/buildings.ts';
 import { Model, render } from './engine.ts';
 import { encodePng } from './png.ts';
 
 const [out = 'sheet.png', ids = '', levels = '123', scaleArg = '2', rot = '0'] = process.argv.slice(2);
-const all = { ...homesFarmsShops, ...industryAndServices };
+const all = { ...homesFarmsShops, ...industryAndServices, ...landmarks };
 const scale = Number(scaleArg);
 const sprites = (ids === 'all' ? Object.keys(all) : ids.split(',')).flatMap((id) => [...levels].map((l) => {
   const [w, h] = buildingDef(id).size;

@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
 import { AudioEngine } from '../audio/AudioEngine.ts';
 import { buildingDef } from '../data/buildings.ts';
+import { DEFAULT_MAP, type MapId } from '../data/maps.ts';
 import type { BuildingDef } from '../data/types.ts';
 import { AdManager } from '../platform/ads/AdManager.ts';
 import type { PlatformAdapter } from '../platform/PlatformAdapter.ts';
@@ -157,9 +158,9 @@ export class Game {
     this.view.cityChanged();
     void this.saves.flush();
   }
-  newCity(name: string): void {
+  newCity(name: string, map: MapId = DEFAULT_MAP): void {
     this.saves.allowOverwrite();
-    this.city = new City(createState(name, (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0));
+    this.city = new City(createState(name, (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0, map));
     this.bestSent = 0;
     this.clock.speed = 1;
     this.clock.paused = false;
@@ -177,6 +178,7 @@ export class Game {
     this.view.cityChanged();
     if (this.city.state.pendingEvent) this.view.cityEvent({ type: 'layout' });
     this.scene.fireworks.onBurst = () => this.audio.play('firework');
+    this.scene.sights.onLaunch = () => this.audio.play('launch');
     this.scene.weather.onFlash = () => this.audio.play('thunder');
   }
 
@@ -340,7 +342,7 @@ export class Game {
     this.audio.play('click');
   }
   landBonus(defId: string, x: number, y: number, rot: 0 | 1): number {
-    return outputBonusAt(buildingDef(defId), x, y, rot, new Set(this.city?.state.cleared));
+    return this.city ? outputBonusAt(this.city.state.map, buildingDef(defId), x, y, rot, new Set(this.city.state.cleared)) : 1;
   }
   nameOf(b: Building): string { return buildingDef(b.def).name; }
 }

@@ -1,7 +1,8 @@
 import { buildingDef } from '../data/buildings.ts';
 import { stageDef } from '../data/stages.ts';
 import type { GameView, Game } from '../app/Game.ts';
-import { frameInfo, pageKey } from '../render/atlas.ts';
+import type { MapId } from '../data/maps.ts';
+import { TERRAIN, frameInfo, pageKey, terrainKey } from '../render/atlas.ts';
 import type { CityEvent } from '../sim/City.ts';
 import type { Building } from '../sim/state.ts';
 import { Dialogs } from './Dialogs.ts';
@@ -81,6 +82,11 @@ export class Ui implements GameView {
   picture(frame: string, w: number, hh: number): HTMLCanvasElement {
     const f = frameInfo(frame);
     return thumbnail(this.game.scene.textures.get(pageKey(f.page)).getSourceImage() as HTMLImageElement, f, w, hh);
+  }
+
+  /** A whole map, seen from far away. */
+  mapPicture(map: MapId, w: number, hh: number): HTMLCanvasElement {
+    return thumbnail(this.game.scene.textures.get(terrainKey(map)).getSourceImage() as HTMLImageElement, { page: 0, x: 0, y: 0, w: TERRAIN.w, h: TERRAIN.h, ax: 0, ay: 0 }, w, hh, true);
   }
 
   // ---- Panels ---------------------------------------------------------------
@@ -213,7 +219,13 @@ export class Ui implements GameView {
   cityEvent(e: CityEvent): void {
     const toast = (text: string, tone: 'info' | 'good' | 'bad', name: string): void => this.toast(text, tone, name);
     switch (e.type) {
-      case 'completed': toast(e.upgrade ? `${this.game.nameOf(e.building)} is now level ${e.building.level}` : `${this.game.nameOf(e.building)} is open`, 'good', 'check'); break;
+      case 'completed': {
+        const { landmark, name } = buildingDef(e.building.def);
+        if (!landmark) toast(e.upgrade ? `${this.game.nameOf(e.building)} is now level ${e.building.level}` : `${name} is open`, 'good', 'check');
+        else if (e.building.level < 3) toast(`${name}: ${landmark.phases[e.building.level - 1]} done, next ${landmark.phases[e.building.level]}`, 'good', 'star');
+        else { toast(`${name} is finished! ${landmark.reward}`, 'good', 'star'); this.game.celebrate(9); }
+        break;
+      }
       case 'mission': toast(`Mission complete: ${e.mission.name}`, 'good', 'scroll'); break;
       case 'achievement': toast(`Achievement: ${e.achievement.name}`, 'good', 'trophy'); break;
       case 'research': toast(`${e.research.name} researched`, 'good', 'flask'); break;

@@ -90,6 +90,8 @@ export class Model {
   /** Points where the engine emits smoke, in model units. */
   readonly smoke: V3[] = [];
   shadowOnly = false;
+  /** Extra canvas below the footprint, for things that reach under ground level. */
+  drop = 0;
   private patches = 0;
 
   constructor(w: number, h: number, flip = false) { this.w = w; this.h = h; this.flip = flip; }
@@ -196,6 +198,23 @@ export class Model {
     }, mat, [c[0] - r, c[1] - r, z0], [c[0] + r, c[1] + r, z1]);
     return this;
   }
+  /**
+   * A thin upright sheet across the y axis with holes in it: lattices, wheels, rigging.
+   * `solid` decides for every point (x, z) whether there is material.
+   */
+  plate(y: number, x0: number, z0: number, x1: number, z1: number, solid: (x: number, z: number) => boolean, mat: Material): this {
+    const k = this.flip ? 0 : 1;
+    const n: V3 = [0, 0, 0]; n[k] = 1;
+    const back: V3 = [0, 0, 0]; back[k] = -1;
+    this.add((o, d) => {
+      const t = (y - (o[k] as number)) / (d[k] as number);
+      if (t <= 1e-4) return null;
+      const x = (o[1 - k] as number) + (d[1 - k] as number) * t;
+      const z = o[2] + d[2] * t;
+      return x >= x0 && x <= x1 && z >= z0 && z <= z1 && solid(x, z) ? { t, n: (d[k] as number) < 0 ? n : back } : null;
+    }, mat, this.v([x0, y, z0]), this.v([x1, y, z1]));
+    return this;
+  }
   blob(x: number, y: number, z: number, r: number, rz: number, mat: Material, ry = r): this {
     const c = this.v([x, y, z]); const e = this.v([r, ry, rz]);
     this.add((o, d) => {
@@ -232,7 +251,7 @@ export function render(m: Model): Sprite {
   let top = 0;
   for (const s of m.solids) top = Math.max(top, s.hi[2] - (s.lo[0] + s.lo[1]) / 2);
   const ax = H; const ay = Math.ceil(top) + 2;
-  const w = W + H; const h = ay + (W + H) / 2;
+  const w = W + H; const h = ay + (W + H) / 2 + m.drop;
   const rgb = new Int32Array(w * h).fill(-1);
   const depth = new Float32Array(w * h).fill(-1e9);
   const owner = new Int32Array(w * h).fill(-1);

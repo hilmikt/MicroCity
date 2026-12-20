@@ -1,8 +1,9 @@
 /** Roads, nature, traffic, people, construction sites and the baked terrain. */
-import { MAP_SIZE, terrainAt } from '../../src/data/world.ts';
+import type { WorldMap } from '../../src/data/maps.ts';
+import { MAP_SIZE, zoneIdAt } from '../../src/data/world.ts';
 import type { Terrain } from '../../src/data/types.ts';
 import { Model, TILE, hash, noise, render, type Material, type Sprite } from './engine.ts';
-import { R, mix, type RampName } from './palette.ts';
+import { R, SNOW, mix, type Ramp, type RampName } from './palette.ts';
 import { bush, dirt, glow, pine, plain, soft, tree } from './parts.ts';
 
 type Entry = [name: string, sprite: Sprite];
@@ -37,6 +38,40 @@ function roadSurface(mask: number): Material {
     },
   };
 }
+
+/** A road tile over water: deck, parapets on the closed sides and a pier below. */
+function bridge(m: Model, mask: number): void {
+  m.drop = 11;
+  m.ground(roadSurface(mask));
+  const girder: Material = { ramp: R.concrete, outline: false, tex: (c) => ({ flat: c.v >= -2 ? 4 : c.v === -6 ? 1 : c.u % 8 === 0 ? 1 : 2 }) };
+  const pier: Material = { ramp: R.concrete, outline: false, tex: (c) => ({ flat: (c.face === 'left' ? 2 : 1) - (c.v < -9 ? 1 : 0) }) };
+  const rail: Material = { ramp: R.white, outline: false, tex: (c) => ({ flat: c.face === 'top' ? 5 : c.u % 4 === 0 || c.v >= 2 ? 3 : 1 }) };
+  if (!(mask & 4)) m.box(0, 31, -6, 32, 32, -0.01, girder).box(12, 30.5, -11, 20, 32, -6, pier).box(0, 30.4, 0, 32, 31.6, 3, rail);
+  if (!(mask & 2)) m.box(31, 0, -6, 32, 32, -0.01, girder).box(30.5, 12, -11, 32, 20, -6, pier).box(30.4, 0, 0, 31.6, 32, 3, rail);
+  if (!(mask & 1)) m.box(0, 0.4, 0, 32, 1.6, 3, rail);
+  if (!(mask & 8)) m.box(0.4, 0, 0, 1.6, 32, 3, rail);
+}
+
+// ---- Plants of warmer places --------------------------------------------------
+
+function palm(m: Model, x: number, y: number, s: number, lean = 1): void {
+  const top = 17 * s;
+  for (let i = 0; i < 6; i++) { const t = i / 6; m.tube(x + lean * t * t * 4, y - lean * t * t * 2, top * t, top * (t + 1 / 6) + 0.3, (1.5 - t * 0.5) * s, (1.3 - t * 0.5) * s, plain('wood', i % 2 ? 0.7 : 0)); }
+  const cx = x + lean * 3.4;
+  const cy = y - lean * 1.7;
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + 0.2;
+    for (const [d, drop, r] of [[2, 0, 2], [4.4, 0.6, 1.8], [6.6, 2.6, 1.4], [8, 5, 0.9]] as const) m.blob(cx + Math.cos(a) * d * s, cy + Math.sin(a) * d * s, top + (1.6 - drop) * s, r * s, 0.9 * s, plain(i % 2 ? 'leaf' : 'green', 0.5 - drop * 0.1));
+  }
+  m.blob(cx + 1, cy + 1, top - 0.6, 1.1 * s, 1.1 * s, plain('wood', 0.2)).blob(cx - 0.6, cy + 1.4, top - 0.8, 1 * s, 1 * s, plain('wood', 0.4));
+}
+const cactusSkin: Material = { ramp: R.green, tex: (c) => ({ tone: Math.floor(c.p[0] - c.p[1]) % 2 ? -0.5 : 0.3 }) };
+function cactus(m: Model, x: number, y: number, s: number, arms = 2): void {
+  m.tube(x, y, 0, 15 * s, 2 * s, 1.9 * s, cactusSkin).blob(x, y, 15 * s, 1.9 * s, 1.8 * s, cactusSkin);
+  if (arms > 0) m.box(x, y + 1, 6 * s, x + 1.4 * s, y + 5 * s, 7.8 * s, cactusSkin).tube(x + 0.6, y + 5 * s, 6 * s, 11 * s, 1.2 * s, 1.1 * s, cactusSkin).blob(x + 0.6, y + 5 * s, 11 * s, 1.1 * s, 1.1 * s, cactusSkin);
+  if (arms > 1) m.box(x, y - 5 * s, 8 * s, x + 1.4 * s, y, 9.8 * s, cactusSkin).tube(x + 0.6, y - 5 * s, 8 * s, 13 * s, 1.2 * s, 1.1 * s, cactusSkin).blob(x + 0.6, y - 5 * s, 13 * s, 1.1 * s, 1.1 * s, cactusSkin);
+}
+function barrel(m: Model, x: number, y: number, r: number): void { m.blob(x, y, r * 0.8, r, r, cactusSkin).blob(x, y, r * 1.8, r * 0.35, r * 0.3, plain('pink', 0.8)); }
 
 // ---- Traffic and people -----------------------------------------------------
 
@@ -168,6 +203,8 @@ export function worldSprites(): Entry[] {
   const out: Entry[] = [];
   for (let mask = 0; mask < 16; mask++) out.push([`road_${mask}`, render(new Model(1, 1).ground(roadSurface(mask)))]);
 
+  for (let mask = 0; mask < 16; mask++) { const m = new Model(1, 1); bridge(m, mask); out.push([`bridge_${mask}`, render(m)]); }
+
   const woods: ((m: Model) => void)[] = [
     (m) => { tree(m, 9, 8, 1); tree(m, 23, 12, 0.9, 'leaf', 3); pine(m, 12, 23, 0.95); bush(m, 25, 25, 2.4); },
     (m) => { pine(m, 8, 9, 1.05); pine(m, 22, 8, 0.85); tree(m, 20, 23, 1.05, 'leaf', 8); bush(m, 7, 23, 2.2); },
@@ -175,6 +212,43 @@ export function worldSprites(): Entry[] {
     (m) => { pine(m, 10, 12, 0.9); pine(m, 21, 10, 1.1); pine(m, 18, 24, 0.95); bush(m, 8, 25, 2.2, 'pine'); },
   ];
   woods.forEach((d, i) => out.push([`forest_${i}`, solo(d)]));
+
+  const palms: ((m: Model) => void)[] = [
+    (m) => { palm(m, 12, 12, 1); palm(m, 22, 22, 0.8, -1); bush(m, 8, 25, 2.4, 'green'); },
+    (m) => { palm(m, 20, 14, 1.1, -1); bush(m, 9, 12, 2.6, 'green'); bush(m, 22, 26, 2, 'leaf'); },
+    (m) => { palm(m, 10, 18, 0.95); palm(m, 20, 9, 0.85); bush(m, 25, 24, 2.6, 'green'); bush(m, 14, 27, 1.8, 'blossom'); },
+    (m) => { palm(m, 14, 10, 0.9); palm(m, 9, 22, 0.8); palm(m, 24, 20, 1, -1); },
+  ];
+  palms.forEach((d, i) => out.push([`palm_${i}`, solo(d)]));
+
+  const dry: ((m: Model) => void)[] = [
+    (m) => { cactus(m, 12, 13, 1); barrel(m, 23, 22, 2.8); bush(m, 8, 25, 1.8, 'autumn'); },
+    (m) => { barrel(m, 10, 10, 2.6); barrel(m, 15, 12, 2); cactus(m, 21, 21, 0.85, 1); },
+    (m) => { cactus(m, 19, 11, 1.15); cactus(m, 9, 22, 0.7, 1); bush(m, 24, 26, 1.8, 'autumn'); },
+    (m) => { bush(m, 10, 12, 2.6, 'autumn'); barrel(m, 22, 11, 2.4); cactus(m, 15, 23, 0.75, 0); m.blob(25, 25, 1, 2, 1.6, plain('mesa', 0.4)); },
+  ];
+  dry.forEach((d, i) => out.push([`cactus_${i}`, solo(d)]));
+
+  const firs: ((m: Model) => void)[] = [
+    (m) => { pine(m, 10, 10, 1.25); pine(m, 23, 14, 1); pine(m, 13, 24, 0.85); },
+    (m) => { pine(m, 21, 10, 1.15); pine(m, 9, 18, 1); pine(m, 23, 25, 0.8); },
+    (m) => { pine(m, 15, 14, 1.4); pine(m, 25, 24, 0.75); pine(m, 6, 26, 0.7); },
+    (m) => { pine(m, 8, 8, 0.95); pine(m, 24, 9, 0.9); pine(m, 17, 21, 1.2); },
+  ];
+  firs.forEach((d, i) => out.push([`fir_${i}`, solo(d)]));
+
+  // Red sandstone: flat tops, steep walls and coloured layers.
+  const layers: Material = { ramp: R.mesa, tex: (c) => ({ tone: (c.face === 'top' ? 0.4 : [0, 0.6, 0, -0.7, 0.3][Math.floor((c.p[2] + noise(c.p[0] / 6, c.p[1] / 6, 3) * 2) / 2.4) % 5] as number) + (noise(c.p[0] / 4, (c.p[1] + c.p[2]) / 4, 6) > 0.66 ? 0.5 : 0) }) };
+  const butte = (m: Model, x: number, y: number, r: number, h: number): void => {
+    m.hip(x - r * 1.25, y - r * 1.2, 0, x + r * 1.25, y + r * 1.2, h * 0.36, r * 0.5, layers).hip(x - r * 0.8, y - r * 0.78, h * 0.36, x + r * 0.8, y + r * 0.78, h * 0.64, r * 0.16, layers);
+  };
+  const mesas: ((m: Model) => void)[] = [
+    (m) => { butte(m, 13, 13, 8, 20); butte(m, 25, 24, 3.8, 8); },
+    (m) => { butte(m, 19, 12, 7, 26); butte(m, 8, 23, 4.4, 10); },
+    (m) => { butte(m, 10, 10, 6, 13); butte(m, 22, 20, 6.4, 17); },
+    (m) => { butte(m, 15, 15, 9.4, 29); m.blob(27, 27, 1.4, 2.6, 2.2, layers); },
+  ];
+  mesas.forEach((d, i) => out.push([`mesa_${i}`, solo(d)]));
 
   const stone = (tone = 0): Material => ({ ramp: R.rock, tex: (c) => ({ tone: tone + (noise(c.p[0] / 3, (c.p[1] + c.p[2]) / 3, 4) > 0.6 ? 0.7 : -0.2) }) });
   const boulder = (m: Model, x: number, y: number, r: number, h: number): void => {
@@ -239,14 +313,43 @@ export function worldSprites(): Entry[] {
 
 // ---- Terrain ----------------------------------------------------------------
 
-/** The whole island, painted once. Trees, rocks and roads are separate sprites on top. */
-export function terrainImage(): Sprite {
+interface Look {
+  water: Ramp;
+  shore: Ramp;
+  /** How far the beach reaches inland: the share of water that still counts as shore. */
+  beach: number;
+  ground: Ramp;
+  /** Second ground colour, in soft patches where `lush` says so. */
+  lush: Ramp;
+  rock: Ramp;
+  foot: Ramp;
+  flowers: readonly number[];
+}
+const GREEN: Look = { water: R.water, shore: R.sand, beach: 0.28, ground: R.grass, lush: R.meadow, rock: R.rock, foot: R.soil, flowers: [0xfdf0a6, 0xffffff, 0xe6abb2, 0xac91c9] };
+const LOOKS: Record<WorldMap['id'], Look> = {
+  valley: GREEN,
+  delta: GREEN,
+  island: { ...GREEN, water: R.lagoon, beach: 0.1, flowers: [0xe6abb2, 0xffffff, 0xf0655a, 0xfdf0a6] },
+  desert: { ...GREEN, ground: R.dune, lush: R.grass, rock: R.mesa, foot: R.mesa, flowers: [] },
+  snow: { ...GREEN, water: R.ice, shore: R.ice, ground: SNOW, lush: SNOW, foot: R.slate, flowers: [] },
+};
+
+/** A whole map, painted once. Trees, rocks and roads are separate sprites on top. */
+export function terrainImage(map: WorldMap): Sprite {
+  const look = LOOKS[map.id];
   const N = MAP_SIZE * TILE;
   const DEPTH = 34;
   const w = N * 2;
   const h = N + DEPTH + 4;
   const rgba = new Uint8ClampedArray(w * h * 4);
-  const tileAt = (x: number, y: number): Terrain => terrainAt(Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(x / TILE))), Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(y / TILE))));
+  const clamp = (v: number): number => Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(v / TILE)));
+  const tileAt = (x: number, y: number): Terrain => map.terrain[clamp(y) * MAP_SIZE + clamp(x)] as Terrain;
+  /** Where the second ground colour grows: on good soil, and in the desert only around water. */
+  const lushAt = (x: number, y: number): boolean => {
+    if (map.id === 'desert') return share(x, y, 'water', 62) + noise(x / 14, y / 14, 61) * 0.16 > 0.2;
+    if (map.id === 'valley') return x >= 320 && y >= 480 && noise(x / 30, y / 30, 60) > 0.45;
+    return map.zones[zoneIdAt(clamp(x), clamp(y))]?.bonus?.category === 'agriculture' && noise(x / 30, y / 30, 60) > 0.4;
+  };
 
   /** Share of a terrain type around a point. Softens tile borders into natural shapes. */
   const share = (x: number, y: number, kind: Terrain, r: number): number => {
@@ -264,26 +367,35 @@ export function terrainImage(): Sprite {
     if (water > 0.5) {
       const deep = share(x, y, 'water', 34);
       const wave = noise(x / 11 + y / 15, y / 5 - x / 17, 3);
-      if (water < 0.6) return tone(R.water, 5);
-      if (water < 0.72) return tone(R.water, 4 + (wave > 0.7 ? 1 : 0));
-      return tone(R.water, (deep > 0.97 ? 2 : 3) + (wave > 0.74 ? 1 : wave < 0.18 ? -0.6 : 0));
+      if (water < 0.6) return tone(look.water, 5);
+      if (water < 0.72) return tone(look.water, 4 + (wave > 0.7 ? 1 : 0));
+      // Floes drift on the cold lake.
+      if (map.id === 'snow' && noise(x / 13, y / 13, 33) > 0.72) return tone(look.water, 5);
+      return tone(look.water, (deep > 0.97 ? 2 : 3) + (wave > 0.74 ? 1 : wave < 0.18 ? -0.6 : 0));
     }
-    if (water > 0.28) return tone(R.sand, water > 0.43 ? 2 : 3 + (fine > 0.9 ? 1 : fine < 0.07 ? -1 : 0));
+    if (water > look.beach || (map.id === 'island' && share(x, y, 'water', 24) > 0.16)) return tone(look.shore, water > 0.43 ? 2 : 3 + (fine > 0.9 ? 1 : fine < 0.07 ? -1 : 0));
     const patch = noise(x / 46, y / 46, 12) * 0.6 + noise(x / 15, y / 15, 13) * 0.4;
     const rocky = share(x, y, 'rock', 13);
-    if (rocky > 0.5) return tone(rocky > 0.66 ? R.rock : R.soil, (rocky > 0.66 ? 3 : 4) + (patch > 0.58 ? 1 : 0) + (fine > 0.95 ? 1 : fine < 0.06 ? -1 : 0));
+    if (map.id === 'snow' && rocky > 0.66 && patch > 0.52) return tone(SNOW, 3 + (patch > 0.64 ? 1 : 0));
+    if (rocky > 0.5) return tone(rocky > 0.66 ? look.rock : look.foot, (rocky > 0.66 ? 3 : 4) + (patch > 0.58 ? 1 : 0) + (fine > 0.95 ? 1 : fine < 0.06 ? -1 : 0));
     const woods = share(x, y, 'forest', 13);
     const mx = x + (noise(x / 24, y / 24, 91) - 0.5) * 90;
     const my = y + (noise(x / 24, y / 24, 92) - 0.5) * 90;
-    const meadow = mx >= 320 && my >= 480;
     let t = 3 + (patch > 0.6 ? 1 : patch < 0.36 ? -1 : 0);
     if (woods > 0.5) t -= 1;
     // Tufts are two pixels tall, so they read as blades of grass.
     const tuft = hash(x - y, Math.floor((x + y) / 4), 5);
     if (tuft > 0.985) t += 1; else if (tuft < 0.02) t -= 1;
     const bloom = hash(x, y, 77);
-    if (bloom > 0.9986 && woods < 0.3) return [0xfdf0a6, 0xffffff, 0xe6abb2, 0xac91c9][Math.floor(hash(x, y, 78) * 4)] as number;
-    return tone(meadow && noise(x / 30, y / 30, 60) > 0.45 ? R.meadow : R.grass, t);
+    if (look.flowers.length && bloom > 0.9986 && woods < 0.3) return look.flowers[Math.floor(hash(x, y, 78) * look.flowers.length)] as number;
+    const lush = lushAt(map.id === 'valley' ? mx : x + (mx - x) / 3, map.id === 'valley' ? my : y + (my - y) / 3);
+    if (map.id === 'desert' && !lush) {
+      // Wind ripples instead of patches of grass.
+      const ripple = noise(x / 60, y / 60, 24) > 0.56 ? Math.sin((x - y * 0.45) / 4.4 + noise(x / 50, y / 50, 23) * 9) : 0;
+      t = 3 + (patch > 0.62 ? 1 : patch < 0.3 ? -1 : 0) + (ripple > 0.86 ? 1 : 0) + (fine > 0.985 ? 1 : fine < 0.012 ? -1 : 0);
+    }
+    if (map.id === 'snow') t = 3 + (patch > 0.6 ? 1 : patch < 0.34 ? -1 : 0) - (woods > 0.5 ? 1 : 0) + (tuft < 0.012 ? -1 : 0);
+    return tone(lush ? look.lush : look.ground, t);
   };
 
   const put = (px: number, py: number, c: number): void => { rgba.set([(c >> 16) & 255, (c >> 8) & 255, c & 255, 255], (py * w + px) * 4); };
@@ -304,12 +416,12 @@ export function terrainImage(): Sprite {
     const kind = left ? tileAt(along, N - 1) : tileAt(N - 1, along);
     const shade = left ? 0 : -1;
     let c: number;
-    if (kind === 'water' && z < 11) c = tone(R.water, 3 - z / 5 + shade + (z < 1 ? 2 : 0));
-    else if (z < 4 + noise(along / 5, 3, 8) * 3) c = tone(kind === 'rock' ? R.rock : kind === 'water' ? R.sand : R.grass, 2 + shade + (z < 1 ? 1 : 0));
+    if (kind === 'water' && z < 11) c = tone(look.water, 3 - z / 5 + shade + (z < 1 ? 2 : 0));
+    else if (z < 4 + noise(along / 5, 3, 8) * 3) c = tone(kind === 'rock' ? look.rock : kind === 'water' ? look.shore : look.ground, 2 + shade + (z < 1 ? 1 : 0));
     else {
       const layer = z + noise(along / 22, 1, 7) * 6;
       const stoneDot = hash(Math.floor(along / 4), Math.floor(z / 3), 15) > 0.9;
-      c = tone(layer > 22 ? R.rock : R.soil, (layer > 22 ? 2 : layer > 13 ? 2 : 3) + shade + (stoneDot ? 1 : 0) + (Math.floor(layer) % 9 === 0 ? -1 : 0));
+      c = tone(layer > 22 ? look.rock : map.id === 'desert' ? R.mesa : R.soil, (layer > 22 ? 2 : layer > 13 ? 2 : 3) + shade + (stoneDot ? 1 : 0) + (Math.floor(layer) % 9 === 0 ? -1 : 0));
     }
     if (z > bottom - 1.5) c = mix(c, 0x1d1a30, 0.35);
     put(px, py, c);

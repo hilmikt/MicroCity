@@ -1,6 +1,6 @@
 /** Shared data-definition types. Definitions are pure data: no rendering, no mutable state. */
 
-export type Category = 'residential' | 'agriculture' | 'commercial' | 'industrial' | 'public' | 'recreation';
+export type Category = 'residential' | 'agriculture' | 'commercial' | 'industrial' | 'public' | 'recreation' | 'landmark';
 export type Terrain = 'grass' | 'forest' | 'water' | 'rock';
 export type Stage = 1 | 2 | 3 | 4;
 
@@ -62,6 +62,11 @@ export interface BuildingDef {
   /** Desirability added to homes nearby. */
   appeal?: number;
   terrainBonus?: TerrainBonus;
+  /**
+   * A landmark: one per city, built in three phases that the player pays for one by one.
+   * The boost covers the whole city once the last phase is done.
+   */
+  landmark?: { phases: readonly [string, string, string]; boost: Partial<Record<ModifierKey, number>>; reward: string };
 }
 
 export interface ZoneDef {
@@ -77,7 +82,7 @@ export interface ZoneDef {
 export type ModifierKey =
   | 'food' | 'water' | 'power' | 'commerce' | 'industry' | 'tax' | 'growth'
   | 'happiness' | 'buildSpeed' | 'buildCost' | 'maintenance' | 'powerUse'
-  | 'health' | 'recreation' | 'sanitation' | 'jobs';
+  | 'health' | 'recreation' | 'sanitation' | 'jobs' | 'tech';
 
 export interface ResearchDef {
   id: string;

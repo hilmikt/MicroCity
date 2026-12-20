@@ -1,4 +1,5 @@
 import { CLIMATES, FAIR_HOURS, SEASONS, SEASON_DAYS, WEATHER_HOURS, type Climate, type Season, type Weather } from '../data/weather.ts';
+import { mapDef } from '../data/maps.ts';
 import { HOURS_PER_DAY, TICKS_PER_HOUR, type CityState } from './state.ts';
 
 /** A number from 0 to 1 that depends only on its inputs. */
@@ -20,7 +21,7 @@ export function weatherAt(seed: number, climate: Climate, hour: number): Weather
   return 'clear';
 }
 
-export const climateOf = (_state: CityState): Climate => 'temperate';
+export const climateOf = (state: CityState): Climate => mapDef(state.map).climate;
 export function weatherNow(s: CityState): Weather {
   const w = weatherAt(s.weatherSeed, climateOf(s), Math.floor(s.tick / TICKS_PER_HOUR));
   // A drought with rain pouring down would look silly.

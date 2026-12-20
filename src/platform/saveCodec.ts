@@ -5,7 +5,8 @@ import { ACHIEVEMENTS, missionDef } from '../data/missions.ts';
 import { requestDef } from '../data/requests.ts';
 import { hasResearchDef } from '../data/research.ts';
 import type { Stage } from '../data/types.ts';
-import { MAP_SIZE, TERRAIN, ZONES, tileIndex, zoneIdAt } from '../data/world.ts';
+import { DEFAULT_MAP, hasMap, mapDef } from '../data/maps.ts';
+import { MAP_SIZE, tileIndex, zoneIdAt } from '../data/world.ts';
 import { footprint } from '../sim/grid.ts';
 import { SAVE_VERSION, TAX_MAX, TAX_MIN, TICKS_PER_HOUR, clamp, createState, emptyLedger, type Building, type CityState, type DayRecord, type Modifier } from '../sim/state.ts';
 
@@ -37,6 +38,8 @@ export const MIGRATIONS: Migrations = {
     const hour = typeof c['tick'] === 'number' ? Math.floor(c['tick'] / TICKS_PER_HOUR) : 0;
     return { ...save, city: { ...c, weatherSeed: c['rng'], nextRequestHour: hour + 12 } };
   },
+  // 1.1 knew a single map. Missing fields get their defaults while reading.
+  2: (save) => save,
 };
 
 export function migrate(raw: Raw, migrations: Migrations = MIGRATIONS, target: number = SAVE_VERSION): Raw {
@@ -86,11 +89,12 @@ export function decodeSave(text: string): SaveFile {
 /** Rebuilds a city field by field, so damaged or tampered values can never reach the simulation. */
 function decodeCity(c: Raw): CityState {
   if (typeof c['treasury'] !== 'number' || !Array.isArray(c['buildings'])) throw new SaveError('The save has no usable city.');
-  const base = createState(typeof c['name'] === 'string' ? c['name'].slice(0, 24) : 'MicroCity', 1);
+  const base = createState(typeof c['name'] === 'string' ? c['name'].slice(0, 24) : 'MicroCity', 1, hasMap(c['map']) ? c['map'] : DEFAULT_MAP);
+  const { terrain, zones: areas } = mapDef(base.map);
   const inMap = (t: unknown): t is number => Number.isInteger(t) && (t as number) >= 0 && (t as number) < MAP_SIZE * MAP_SIZE;
 
-  const zones = [...new Set([...base.zones, ...list(c['zones']).filter((z): z is number => ZONES.some((d) => d.id === z))])];
-  const cleared = [...new Set(list(c['cleared']).filter(inMap))].filter((t) => TERRAIN[t] === 'forest' || TERRAIN[t] === 'rock');
+  const zones = [...new Set([...base.zones, ...list(c['zones']).filter((z): z is number => areas.some((d) => d.id === z))])];
+  const cleared = [...new Set(list(c['cleared']).filter(inMap))].filter((t) => terrain[t] === 'forest' || terrain[t] === 'rock');
 
   const taken = new Set<number>();
   const ids = new Set<number>();
@@ -100,7 +104,7 @@ function decodeCity(c: Raw): CityState {
     const id = b['def'];
     if (typeof id !== 'string' || !hasBuildingDef(id)) continue;
     const def = buildingDef(id);
-    if (def.unique && buildings.some((o) => o.def === id)) continue;
+    if ((def.unique || def.landmark) && buildings.some((o) => o.def === id)) continue;
     const rot = b['rot'] === 1 ? 1 : 0;
     const x = b['x'];
     const y = b['y'];
@@ -111,7 +115,7 @@ function decodeCity(c: Raw): CityState {
     if (bx < 0 || by < 0 || bx + w > MAP_SIZE || by + h > MAP_SIZE) continue;
     const tiles: number[] = [];
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) tiles.push(tileIndex(bx + i, by + j));
-    if (tiles.some((t) => taken.has(t) || TERRAIN[t] === 'water' || !zones.includes(zoneIdAt(t % MAP_SIZE, Math.floor(t / MAP_SIZE))))) continue;
+    if (tiles.some((t) => taken.has(t) || terrain[t] === 'water' || !zones.includes(zoneIdAt(t % MAP_SIZE, Math.floor(t / MAP_SIZE))))) continue;
     const bid = int(b['id'], 0, 0);
     if (bid < 1 || ids.has(bid)) continue;
     const status = b['status'] === 'building' || b['status'] === 'upgrading' ? b['status'] : 'active';
@@ -145,7 +149,7 @@ function decodeCity(c: Raw): CityState {
   const asked = obj(c['request']);
   const wish = requestDef(String(asked['id']));
   const lastWish = c['lastRequest'];
-  const MODS = new Set(['food', 'water', 'power', 'commerce', 'industry', 'tax', 'growth', 'happiness', 'buildSpeed', 'buildCost', 'maintenance', 'powerUse', 'health', 'recreation', 'sanitation', 'jobs']);
+  const MODS = new Set(['food', 'water', 'power', 'commerce', 'industry', 'tax', 'growth', 'happiness', 'buildSpeed', 'buildCost', 'maintenance', 'powerUse', 'health', 'recreation', 'sanitation', 'jobs', 'tech']);
 
   return {
     ...base,
@@ -162,7 +166,7 @@ function decodeCity(c: Raw): CityState {
     finished: c['finished'] === true,
     buildings,
     nextId: Math.max(int(c['nextId'], 1, 1), ...buildings.map((b) => b.id + 1)),
-    roads: [...new Set(list(c['roads']).filter(inMap))].filter((t) => !taken.has(t) && TERRAIN[t] !== 'water'),
+    roads: [...new Set(list(c['roads']).filter(inMap))].filter((t) => !taken.has(t)),
     cleared,
     zones,
     tech: num(c['tech'], 0, 0),

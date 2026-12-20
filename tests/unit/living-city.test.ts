@@ -6,8 +6,7 @@ import { CLIMATES, FAIR_HOURS, WEATHER } from '../../src/data/weather.ts';
 import { decodeSave, DEFAULT_SETTINGS, encodeSave } from '../../src/platform/saveCodec.ts';
 import { City, type CityEvent } from '../../src/sim/City.ts';
 import { comboBonuses, findCombos, type Lot } from '../../src/sim/combos.ts';
-import { modifier } from '../../src/sim/metrics.ts';
-import { TICKS_PER_HOUR, createState } from '../../src/sim/state.ts';
+import { SAVE_VERSION, TICKS_PER_HOUR, createState } from '../../src/sim/state.ts';
 import { seasonOn, weatherAt, weatherNow } from '../../src/sim/weather.ts';
 import { Bot, invariantErrors } from '../support/bot.ts';
 import { days, hours, newCity, place, starterCity } from './helpers.ts';
@@ -178,10 +177,10 @@ describe('weather', () => {
     while (weatherAt(c.state.weatherSeed, 'temperate', t) !== 'rain') t++;
     c.state.tick = t * 20;
     expect(weatherNow(c.state)).toBe('rain');
-    expect(modifier(c.state, 'food')).toBeCloseTo(1.1);
+    expect(c.modifier('food')).toBeCloseTo(1.1);
     c.addModifier('Drought', 'food', 0.75, 48);
     expect(weatherNow(c.state)).toBe('clear');
-    expect(modifier(c.state, 'food')).toBeCloseTo(0.75);
+    expect(c.modifier('food')).toBeCloseTo(0.75);
   });
 });
 
@@ -199,7 +198,7 @@ describe('saves from 1.0', () => {
     const out = decodeSave(JSON.stringify(file));
     const s = out.city!;
     expect(out.settings.weather).toBe(true);
-    expect([s.version, s.tick, s.treasury, s.buildings.length, s.roads.length]).toEqual([2, c.state.tick, c.state.treasury, c.state.buildings.length, c.state.roads.length]);
+    expect([s.version, s.tick, s.treasury, s.buildings.length, s.roads.length]).toEqual([SAVE_VERSION, c.state.tick, c.state.treasury, c.state.buildings.length, c.state.roads.length]);
     expect([s.combos, s.request, s.stats.requestsDone]).toEqual([[], null, 0]);
     expect(s.nextRequestHour).toBe(Math.floor(c.state.tick / TICKS_PER_HOUR) + 12);
     expect(s.weatherSeed).toBe(c.state.rng);

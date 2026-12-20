@@ -57,11 +57,12 @@ export function overview(ui: Ui): Panel {
       const here = stageDef(s.stage);
       const next = STAGES[s.stage];
       const a = m.happinessAdjust;
-      const extras = ([['Taxes', a.tax], ['Pollution', a.pollution], ['Money troubles', a.finance], ['Buses', a.transit], ['Research and events', a.other]] as const).filter(([, v]) => Math.round(v) !== 0);
+      const extras = ([['Taxes', a.tax], ['Pollution', a.pollution], ['Money troubles', a.finance], ['Buses', a.transit], ['City effects', a.other]] as const).filter(([, v]) => Math.round(v) !== 0);
       const stat = (pic: string, label: string, v: string): HTMLElement => h('div', { class: 'stat' }, icon(pic, 1), h('span', {}, label), h('b', {}, v));
       return [
         h('div', { class: 'banner' }, icon('city', 3), h('div', {}, h('b', {}, `${s.name}, ${here.name}`), h('small', {}, here.tagline))),
         h('p', { class: 'sky-line' }, icon(WEATHER[weatherNow(s)].icon), h('span', {}, h('b', {}, `${CLIMATES[climateOf(s)].seasons ? `${SEASON_NAMES[seasonOn(city.day)]}. ` : ''}${WEATHER[weatherNow(s)].name}`), h('small', {}, WEATHER[weatherNow(s)].note))),
+        h('p', { class: 'place-line' }, icon('land'), h('span', {}, h('b', {}, city.map.name), h('small', {}, `${city.map.good}. ${city.map.bad}.`))),
         h('h3', {}, s.finished ? 'All goals reached' : next ? `To become a ${next.name}` : 'To complete your Metropolis'),
         s.finished
           ? h('p', { class: 'note' }, 'You have finished every stage. Keep building for as long as you like.')

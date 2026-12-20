@@ -1,7 +1,6 @@
 import { LEVELS, MAX_LEVEL, buildingDef } from '../../data/buildings.ts';
 import type { City } from '../../sim/City.ts';
 import { TICKS_PER_HOUR } from '../../sim/state.ts';
-import { modifier } from '../../sim/metrics.ts';
 import { bar, button, duration, h, icon, num, percent, price } from '../dom.ts';
 import type { Panel, Ui } from '../Ui.ts';
 
@@ -49,7 +48,7 @@ export function buildingPanel(ui: Ui, id: number): Panel {
       const r = city.metrics.reports.get(id);
       if (!b || !r) return [];
       const working = b.status !== 'building';
-      const hours = b.left / TICKS_PER_HOUR / modifier(city.state, 'buildSpeed');
+      const hours = b.left / TICKS_PER_HOUR / city.modifier('buildSpeed');
       const stats: HTMLElement[] = [];
       if (working) {
         if (def.residents) {
@@ -64,27 +63,31 @@ export function buildingPanel(ui: Ui, id: number): Panel {
         if (r.jobs) stats.push(stat('work', 'Staff', `${num(Math.round(r.jobs * r.staffing))} of ${num(r.jobs)}`));
         if (r.powerUse) stats.push(stat('power', 'Uses power', num(r.powerUse)));
         if (r.waterUse) stats.push(stat('water', 'Uses water', num(r.waterUse)));
-        if (r.landBonus > 1.001) stats.push(stat('land', 'Land bonus', `+${Math.round((r.landBonus - 1) * 100)}%`));
+        if (Math.abs(r.landBonus - 1) > 0.001) stats.push(stat('land', r.landBonus > 1 ? 'Land bonus' : 'Poor land', `${r.landBonus > 1 ? '+' : ''}${Math.round((r.landBonus - 1) * 100)}%`));
         for (const c of city.combosOf(id)) stats.push(stat('link', c.name, `+${Math.round(c.bonus * 100)}%`));
         if (r.operating && !def.residents) stats.push(stat('chart', 'Efficiency', percent(r.efficiency)));
       }
       const can = city.canUpgrade(b);
       const cost = city.upgradeCost(b);
       const gain = b.level < MAX_LEVEL ? Math.round(((LEVELS.output[b.level] as number) / (LEVELS.output[b.level - 1] as number) - 1) * 100) : 0;
+      const sight = def.landmark;
+      const word = sight ? 'Phase' : 'Level';
+      const next = sight?.phases[b.level];
       const picture = b.status === 'building' ? `site_${def.size[0]}_1` : `${def.sprite}_${b.level}_${b.rot}`;
       return [
         h('div', { class: 'hero' }, ui.picture(picture, 120, 96), h('div', {},
-          h('div', { class: 'levels', 'aria-label': `Level ${b.level} of ${MAX_LEVEL}` }, h('b', {}, `Level ${b.level}`), Array.from({ length: MAX_LEVEL }, (_, i) => h('span', { class: i < b.level ? 'pip on' : 'pip' }))),
+          h('div', { class: 'levels', 'aria-label': `${word} ${b.level} of ${MAX_LEVEL}` }, h('b', {}, sight && b.level === MAX_LEVEL ? 'Finished' : `${word} ${b.level}`), Array.from({ length: MAX_LEVEL }, (_, i) => h('span', { class: i < b.level ? 'pip on' : 'pip' }))),
           h('p', {}, def.description))),
-        b.status !== 'active' ? h('div', { class: 'progress' }, h('b', {}, b.status === 'building' ? 'Under construction' : `Upgrading to level ${b.level + 1}`), bar(1 - b.left / Math.max(1, b.total), 'gold'), h('small', {}, `${duration(hours)} left`)) : null,
+        b.status !== 'active' ? h('div', { class: 'progress' }, h('b', {}, sight ? `Phase ${b.status === 'building' ? 1 : b.level + 1}: ${sight.phases[b.status === 'building' ? 0 : b.level]}` : b.status === 'building' ? 'Under construction' : `Upgrading to level ${b.level + 1}`), bar(1 - b.left / Math.max(1, b.total), 'gold'), h('small', {}, `${duration(hours)} left`)) : null,
+        sight ? h('p', { class: 'tip' }, icon('star', 1), h('span', {}, b.level < MAX_LEVEL || b.status === 'building' ? `When finished: ${sight.reward}` : `${sight.reward}, for as long as it is open`)) : null,
         problems().length ? h('ul', { class: 'problems' }, problems().map((p) => h('li', {}, icon('warn', 1), h('span', {}, p)))) : null,
         stats.length ? h('div', { class: 'stats' }, stats) : null,
         def.unique ? h('p', { class: 'note' }, 'Grows by itself when the city reaches a new stage.') : h('div', { class: 'actions' },
           b.level < MAX_LEVEL && b.status !== 'building' ? h('button', {
             type: 'button', class: 'btn green wide', 'data-id': 'upgrade', 'aria-disabled': String(!can.ok || city.state.treasury < cost),
             onclick: () => { if (ui.game.attempt(city.upgrade(id))) ui.refreshPanel(true); },
-          }, icon('up'), h('span', {}, h('b', {}, `Upgrade ${price(cost)}`), h('small', {}, can.ok ? `+${gain}% output` : can.reason))) : null,
-          b.level >= MAX_LEVEL ? h('p', { class: 'note' }, 'Top level reached.') : null,
+          }, icon('up'), h('span', {}, h('b', {}, `${sight ? `Phase ${b.level + 1}` : 'Upgrade'} ${price(cost)}`), h('small', {}, !can.ok ? can.reason : next ?? `+${gain}% output`))) : null,
+          b.level >= MAX_LEVEL && !sight ? h('p', { class: 'note' }, 'Top level reached.') : null,
           b.status === 'active' ? button(b.off ? 'Reopen' : 'Shut Down', () => { if (ui.game.attempt(city.toggleOpen(id))) ui.refreshPanel(true); }, { icon: b.off ? 'play' : 'pause', class: 'blue', id: 'toggle' }) : null,
           confirming
             ? h('div', { class: 'confirm' }, h('span', {}, `Demolish and get ${price(city.refundFor(b))} back?`), button('Keep', () => { confirming = false; ui.refreshPanel(true); }, { class: 'grey', id: 'keep' }), button('Demolish', () => { ui.game.attempt(city.demolish(id)); ui.close(); }, { class: 'red', id: 'demolish-yes' }))

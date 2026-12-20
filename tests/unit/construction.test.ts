@@ -41,7 +41,7 @@ describe('placement', () => {
       ['small_house', 8, 11, /road/],
       ['small_house', 2, 2, /Unlock this land/],
       ['small_house', -1, 5, /Outside/],
-      ['small_house', 5, 13, /water/],
+      ['small_house', 6, 14, /water/],
       ['small_house', 6, 6, /Needs a road/],
       ['fishing_dock', 8, 10, /next to water/],
       ['apartment', 8, 10, /Town stage/],

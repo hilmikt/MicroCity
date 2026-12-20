@@ -1,4 +1,5 @@
 import type * as Phaser from 'phaser';
+import { MAPS, type MapId } from '../data/maps.ts';
 import art from '../generated/art.json';
 
 type FrameData = [page: number, x: number, y: number, w: number, h: number, ax: number, ay: number];
@@ -8,6 +9,7 @@ const smoke = art.smoke as unknown as Record<string, [number, number][]>;
 export const PAGES = art.pages;
 export const TERRAIN = art.terrain;
 export const ICONS = art.icons;
+export const WHEEL_FRAMES = art.wheelFrames;
 
 export interface FrameInfo { page: number; x: number; y: number; w: number; h: number; ax: number; ay: number }
 export const hasFrame = (name: string): boolean => name in frames;
@@ -20,11 +22,12 @@ export function frameInfo(name: string): FrameInfo {
 export const smokePoints = (name: string): readonly [number, number][] => smoke[name] ?? [];
 
 export const asset = (file: string): string => `./assets/${file}`;
+export const terrainKey = (map: MapId): string => `terrain-${map}`;
 export const pageKey = (page: number): string => `page${page}`;
 
 export function queueAssets(load: Phaser.Loader.LoaderPlugin): void {
   PAGES.forEach((p, i) => load.image(pageKey(i), asset(p.image)));
-  load.image('terrain', asset('terrain.png'));
+  for (const m of MAPS) load.image(terrainKey(m.id), asset(`${terrainKey(m.id)}.png`));
   load.spritesheet('icons', asset('icons.png'), { frameWidth: ICONS.size, frameHeight: ICONS.size });
 }
 export function registerFrames(textures: Phaser.Textures.TextureManager): void {

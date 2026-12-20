@@ -1,5 +1,6 @@
-import { BUILDINGS } from '../data/buildings.ts';
+import { BUILDINGS, portrait } from '../data/buildings.ts';
 import { eventDef } from '../data/events.ts';
+import { DEFAULT_MAP, MAPS, mapDef, type MapId } from '../data/maps.ts';
 import { STAGES, type StageDef } from '../data/stages.ts';
 import type { LoadResult } from '../platform/SaveManager.ts';
 import { button, h, icon, price } from './dom.ts';
@@ -110,17 +111,31 @@ export class Dialogs {
   newCity(): void {
     const { game } = this.ui;
     let name = CITY_NAMES[Math.floor(Math.random() * CITY_NAMES.length)] as string;
+    let map: MapId = DEFAULT_MAP;
+    const about = h('div', { class: 'map-about', 'aria-live': 'polite' });
+    const choices = h('div', { class: 'maps', role: 'radiogroup', 'aria-label': 'Map' }, MAPS.map((m) =>
+      h('button', { type: 'button', role: 'radio', class: 'map', 'data-id': `map-${m.id}`, 'data-map': m.id, 'aria-label': m.name, title: m.name, onclick: () => pick(m.id) }, this.ui.mapPicture(m.id, 64, 36))));
+    const pick = (id: MapId): void => {
+      map = id;
+      const m = mapDef(id);
+      for (const b of choices.children) b.setAttribute('aria-checked', String((b as HTMLElement).dataset['map'] === id));
+      about.replaceChildren(
+        h('b', {}, m.name, h('span', { class: `level ${m.difficulty.toLowerCase()}` }, m.difficulty)), h('p', {}, m.blurb),
+        h('small', {}, icon('check', 1), m.good), h('small', {}, icon('warn', 1), m.bad));
+    };
+    pick(map);
     const input = h('input', { type: 'text', maxlength: 18, value: name, 'aria-label': 'City name', autocomplete: 'off', spellcheck: 'false', 'data-id': 'city-name' });
-    const start = (): void => game.newCity(input.value.trim().slice(0, 18) || name);
+    const start = (): void => game.newCity(input.value.trim().slice(0, 18) || name, map);
     const suggest = (): void => { name = CITY_NAMES[(CITY_NAMES.indexOf(name) + 1) % CITY_NAMES.length] as string; input.value = name; };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') start(); });
     const go = button('Found the City', start, { class: 'green', icon: 'check', id: 'found' });
     go.dataset['focus'] = '1';
-    this.open('new', '', 'New city', () => this.close(),
+    this.open('new', 'dialog-new', 'New city', () => this.close(),
       this.heading('home', 'New City'),
-      h('label', { class: 'field' }, h('span', {}, 'What will you call it?'), h('span', { class: 'field-row' }, input, button('', suggest, { icon: 'rotate', class: 'square blue', label: 'Suggest another name' }))),
-      h('p', {}, 'You start with $10,000, a Town Hall and a short road. Grow from a Settlement into a Metropolis of 25,000 people.'),
       game.city ? h('p', { class: 'caution' }, icon('warn', 1), h('span', {}, `This replaces ${game.city.state.name}. It cannot be undone.`)) : null,
+      h('label', { class: 'field' }, h('span', {}, 'What will you call it?'), h('span', { class: 'field-row' }, input, button('', suggest, { icon: 'rotate', class: 'square blue', label: 'Suggest another name' }))),
+      h('div', { class: 'field' }, h('span', {}, 'Where will it stand?'), choices),
+      about,
       this.footer(button('Back', () => this.close(), { class: 'grey' }), go));
   }
 
@@ -175,6 +190,8 @@ export class Dialogs {
         tip('happy', 'Keep spirits up', 'Parks, clinics, clean streets, jobs and fair taxes raise happiness.'),
         tip('link', 'Find combos', 'Buildings that fit together earn more side by side. The Missions panel lists them all.'),
         tip('chat', 'Listen to people', 'A heart over a home is a wish. Grant it for a reward, or leave it. There is no penalty.'),
+        tip('star', 'Landmarks', 'Built in three phases. A finished one helps the whole city for good, and there is only one of each.'),
+        tip('water', 'Bridges', 'Drag a road across water to build a bridge. It costs more, but opens new land.'),
         tip('flask', 'Research and land', 'Spend tech points on upgrades and buy land marked with a sign.'),
         tip('warn', 'In trouble?', 'Close buildings, change the tax rate or take a loan. The council helps out if the city stays in debt.'),
         tip('build', 'Keyboard', 'Arrows move, + and - zoom, Space stops time, 1 2 3 set the speed, B opens Build, R turns a building.')),
@@ -226,7 +243,7 @@ export class Dialogs {
         h('div', { class: 'ribbon' }, icon('star', 3), h('h2', {}, `You are now a ${s.name}!`), icon('star', 3)),
         h('p', {}, s.tagline),
         h('h3', {}, 'New to build'),
-        h('div', { class: 'gallery' }, fresh.map((b) => h('figure', {}, this.ui.picture(`${b.sprite}_1_0`, 76, 64), h('figcaption', {}, b.name)))),
+        h('div', { class: 'gallery' }, fresh.map((b) => h('figure', {}, this.ui.picture(portrait(b), 76, 64), h('figcaption', {}, b.name)))),
         s.stage === 2 ? h('p', { class: 'tip' }, icon('power', 1), h('span', {}, 'Buildings now use electricity. Build a Power Station soon.')) : null,
         next ? h('p', { class: 'hint' }, `Next goal: ${next.name}. Open City to see what it takes.`) : null,
         this.footer(button('Keep Building', done, { class: 'green', icon: 'build', id: 'stage-ok' })));

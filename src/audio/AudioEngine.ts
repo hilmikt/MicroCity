@@ -1,4 +1,4 @@
-export type Sfx = 'click' | 'open' | 'place' | 'road' | 'complete' | 'coin' | 'error' | 'demolish' | 'upgrade' | 'stage' | 'event' | 'good' | 'research' | 'combo' | 'request' | 'firework' | 'thunder';
+export type Sfx = 'click' | 'open' | 'place' | 'road' | 'complete' | 'coin' | 'error' | 'demolish' | 'upgrade' | 'stage' | 'event' | 'good' | 'research' | 'combo' | 'request' | 'firework' | 'thunder' | 'launch';
 
 const midi = (n: number): number => 440 * 2 ** ((n - 69) / 12);
 /** Four gentle chords (bass, then voices), eight beats each. */
@@ -152,6 +152,7 @@ export class AudioEngine {
       case 'combo': [67, 72, 76, 79, 84].forEach((n, i) => { s('triangle', n, i * 0.065, 0.3, 0.24); s('square', n + 12, i * 0.065, 0.1, 0.04); }); break;
       case 'request': s('sine', 76, 0, 0.12, 0.24); s('sine', 81, 0.12, 0.24, 0.24); break;
       case 'firework': this.noise(t, 0.5, 0.2, 500 + Math.random() * 500); s('sine', 46, 0, 0.25, 0.2, 34); break;
+      case 'launch': this.noise(t, 4, 0.5, 260); this.noise(t + 0.2, 3, 0.25, 900); break;
       case 'thunder': this.noise(t + 0.9, 2.4, 0.35, 170); break;
       case 'good': [72, 79].forEach((n, i) => s('triangle', n, i * 0.1, 0.25, 0.26)); break;
       case 'stage': [60, 64, 67, 72, 67, 72, 76, 79].forEach((n, i) => { s('square', n, i * 0.13, 0.3, 0.09); s('triangle', n - 12, i * 0.13, 0.35, 0.25); }); break;

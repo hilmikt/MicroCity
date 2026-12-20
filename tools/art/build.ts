@@ -5,10 +5,12 @@
  */
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { BUILDINGS } from '../../src/data/buildings.ts';
+import { MAPS } from '../../src/data/maps.ts';
 import { homesFarmsShops } from './buildings1.ts';
 import { industryAndServices } from './buildings2.ts';
 import { Model, render, type Sprite } from './engine.ts';
 import { ICONS, ICON_SIZE, iconPixels } from './icons.ts';
+import { WHEEL_FRAMES, landmarkExtras, landmarks } from './landmarks.ts';
 import { OUTLINE, SKINS, mix } from './palette.ts';
 import { encodePng } from './png.ts';
 import { terrainImage, worldSprites } from './world.ts';
@@ -39,7 +41,7 @@ const add = (name: string, s: Sprite): void => {
   if (s.smoke.length) smoke[name] = s.smoke;
 };
 
-const models = { ...homesFarmsShops, ...industryAndServices };
+const models = { ...homesFarmsShops, ...industryAndServices, ...landmarks };
 for (const b of BUILDINGS) {
   const draw = models[b.sprite];
   if (!draw) throw new Error(`No artwork for ${b.sprite}`);
@@ -49,7 +51,7 @@ for (const b of BUILDINGS) {
     add(`${b.sprite}_${level}_${rot}`, render(m));
   }
 }
-for (const [name, sprite] of worldSprites()) add(name, sprite);
+for (const [name, sprite] of [...worldSprites(), ...landmarkExtras()]) add(name, sprite);
 
 // Shelf packing with shared storage for identical images.
 interface Placed { page: number; x: number; y: number }
@@ -85,8 +87,9 @@ for (const [k, f] of unique) {
 }
 canvases.forEach((c, i) => write(`city-${i}.png`, PAGE, heights[i]!, c));
 
-const terrain = terrainImage();
-write('terrain.png', terrain.w, terrain.h, terrain.rgba);
+const terrains = MAPS.map((map) => ({ id: map.id, image: terrainImage(map) }));
+for (const { id, image } of terrains) write(`terrain-${id}.png`, image.w, image.h, image.rgba);
+const terrain = terrains[0]!.image;
 
 const names = Object.keys(ICONS);
 const cols = 8;
@@ -116,6 +119,7 @@ writeFileSync('src/generated/art.json', `${JSON.stringify({
   smoke,
   /** season: [from, to, from, to, ...] */
   skins,
+  wheelFrames: WHEEL_FRAMES,
   terrain: { w: terrain.w, h: terrain.h, ax: terrain.ax, ay: terrain.ay },
   icons: { size: ICON_SIZE, cols, rows: Math.ceil(names.length / cols), names },
 })}\n`);

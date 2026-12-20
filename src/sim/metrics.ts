@@ -1,4 +1,5 @@
-import { LEVELS, ROAD_MAINTENANCE, buildingDef } from '../data/buildings.ts';
+import { BRIDGE_MAINTENANCE, LEVELS, ROAD_MAINTENANCE, buildingDef } from '../data/buildings.ts';
+import { mapDef } from '../data/maps.ts';
 import { researchDef } from '../data/research.ts';
 import { WEATHER } from '../data/weather.ts';
 import type { BuildingDef, Category, ModifierKey } from '../data/types.ts';
@@ -69,18 +70,16 @@ export interface Metrics {
   techPerDay: number;
 }
 
-export function modifier(state: CityState, key: ModifierKey): number {
+/** Everything that changes a rate for the whole city: research, events, weather, the map and landmarks. */
+export function modifier(state: CityState, grid: Grid, key: ModifierKey): number {
   const additive = key === 'happiness';
   let v = additive ? 0 : 1;
-  for (const id of state.research) {
-    const e = researchDef(id).effects[key];
-    if (e !== undefined) v = additive ? v + e : v * e;
-  }
-  for (const m of state.modifiers) {
-    if (m.key === key) v = additive ? v + m.value : v * m.value;
-  }
-  const sky = WEATHER[weatherNow(state)].effects[key];
-  if (sky !== undefined) v = additive ? v + sky : v * sky;
+  const apply = (e: number | undefined): void => { if (e !== undefined) v = additive ? v + e : v * e; };
+  for (const id of state.research) apply(researchDef(id).effects[key]);
+  for (const m of state.modifiers) if (m.key === key) apply(m.value);
+  apply(WEATHER[weatherNow(state)].effects[key]);
+  apply(mapDef(state.map).effects[key]);
+  apply(grid.boosts.get(key));
   return v;
 }
 
@@ -92,7 +91,7 @@ export const maintenanceOf = (b: Building, def: BuildingDef): number =>
 const ratio = (supply: number, demand: number): number => (demand <= 0 ? 1 : clamp(supply / demand, 0, 1));
 
 export function computeMetrics(state: CityState, grid: Grid): Metrics {
-  const m = (k: ModifierKey): number => modifier(state, k);
+  const m = (k: ModifierKey): number => modifier(state, grid, k);
   const pop = state.population;
   const reports = new Map<number, BuildingReport>();
 
@@ -148,7 +147,7 @@ export function computeMetrics(state: CityState, grid: Grid): Metrics {
   const pm = m('power');
   for (const row of live) {
     powerDemand += row.r.powerUse;
-    if (row.def.power) { row.r.output = row.def.power * row.out * staffed(row) * row.r.comboBonus * pm; powerSupply += row.r.output; }
+    if (row.def.power) { row.r.output = row.def.power * row.out * staffed(row) * row.r.landBonus * row.r.comboBonus * pm; powerSupply += row.r.output; }
   }
   const powerCoverage = ratio(powerSupply, powerDemand);
   const powered = (row: Row): number => (row.r.powerUse > 0 ? 0.35 + 0.65 * powerCoverage : 1);
@@ -201,6 +200,7 @@ export function computeMetrics(state: CityState, grid: Grid): Metrics {
     if (def.pollution) pollution += def.pollution * out;
     if (def.residents) housing += Math.round(def.residents * out);
   }
+  techPerDay *= m('tech');
   transit = Math.min(transit, 0.4);
 
   const foodConsumption = pop * FOOD_PER_CITIZEN;
@@ -275,7 +275,7 @@ export function computeMetrics(state: CityState, grid: Grid): Metrics {
   for (const k of Object.keys(HAPPINESS_WEIGHTS) as HappinessKey[]) base += HAPPINESS_WEIGHTS[k] * happiness[k] * 95;
   const happinessTarget = clamp(base + Object.values(happinessAdjust).reduce((a, b) => a + b, 0), 0, 100);
 
-  const roads = state.roads.length * ROAD_MAINTENANCE * maintMult;
+  const roads = ((state.roads.length - grid.bridges) * ROAD_MAINTENANCE + grid.bridges * BRIDGE_MAINTENANCE) * maintMult;
   const loan = state.loan ? Math.min(state.loan.daily, state.loan.remaining) : 0;
   const income = { tax, commercial, industrial, agriculture };
   const expenses = { maintenance, roads, loan };

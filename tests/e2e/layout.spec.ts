@@ -1,3 +1,4 @@
+import { buildingDef } from '../../src/data/buildings.ts';
 import { grownCity } from './fixtures.ts';
 import { continueCity, expect, id, test } from './support.ts';
 
@@ -7,6 +8,8 @@ const save = grownCity(14, (c) => {
   c.state.treasury = 1_234_567;
   // The request with the longest name and the most buttons.
   const home = c.state.buildings.find((b) => b.def.includes('house'));
+  const free = [...Array(400).keys()].find((t) => c.canPlace(buildingDef('founders_statue'), t % 20, Math.floor(t / 20), 0).ok) as number;
+  c.build('founders_statue', free % 20, Math.floor(free / 20), 0);
   if (home) c.state.request = { id: 'clinic', building: home.id, hours: 47, x: home.x, y: home.y };
 });
 
@@ -15,6 +18,8 @@ for (const [width, height] of SIZES) {
     await page.setViewportSize({ width, height });
     await continueCity(page, save);
     await page.evaluate(() => { window.microcity.game.clock.paused = true; });
+    // The request pops in with a short animation.
+    await page.waitForTimeout(400);
     /** Visible controls must be on screen, big enough and not covered by something else. */
     const audit = (): Promise<string[]> => page.evaluate(() => {
       const bad: string[] = [];
@@ -48,12 +53,18 @@ for (const [width, height] of SIZES) {
       await page.evaluate((t) => { const { ui } = window.microcity; ui.tab.missions = t; ui.show('missions'); }, tab);
       expect(await audit(), tab).toEqual([]);
     }
-    await page.evaluate(() => { const { ui } = window.microcity; ui.close(); ui.requestTapped(); });
+    await page.evaluate(() => { const { ui } = window.microcity; ui.tab.build = 'landmark'; ui.show('build'); });
+    await page.waitForTimeout(250);
+    expect(await audit(), 'landmarks').toEqual([]);
+    await page.evaluate(() => { const { ui } = window.microcity; ui.tab.build = 'residential'; ui.close(); ui.requestTapped(); });
     await page.waitForTimeout(250);
     expect(await audit(), 'request').toEqual([]);
     await page.evaluate(() => { const { ui, game } = window.microcity; ui.close(); const b = game.city?.state.buildings[1]; if (b) ui.buildingTapped(b); });
     await page.waitForTimeout(250);
     expect(await audit(), 'building').toEqual([]);
+    await page.evaluate(() => { const { ui, game } = window.microcity; ui.close(); const b = game.city?.state.buildings.find((o) => o.def === 'founders_statue'); if (b) ui.buildingTapped(b); });
+    await page.waitForTimeout(250);
+    expect(await audit(), 'landmark').toEqual([]);
     await page.evaluate(() => { const { ui } = window.microcity; ui.close(); ui.show('build'); });
     await page.locator(id('card-small_house')).click();
     expect(await audit(), 'placing').toEqual([]);

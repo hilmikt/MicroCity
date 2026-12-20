@@ -1,12 +1,13 @@
-import { BUILDINGS, LEVELS, MAX_LEVEL, ROAD_COST, buildingDef } from '../data/buildings.ts';
+import { BRIDGE_COST, BUILDINGS, MAX_LEVEL, ROAD_COST, buildingDef, levelCost, levelStage } from '../data/buildings.ts';
 import { COMBO_REWARD, COMBO_TECH, comboDef, type ComboDef } from '../data/combos.ts';
 import { EVENTS, EVENT_BUDGET, eventDef } from '../data/events.ts';
 import { ACHIEVEMENTS, MISSIONS, missionDef, type AchievementDef, type GoalView, type MissionDef } from '../data/missions.ts';
 import { REQUESTS, REQUEST_CHEER, REQUEST_MONEY, REQUEST_PAUSE, REQUEST_SPREAD, REQUEST_TECH, requestDef, type RequestDef } from '../data/requests.ts';
 import { RESEARCH, researchDef } from '../data/research.ts';
 import { STAGES, stageDef } from '../data/stages.ts';
-import type { BuildingDef, EventDef, ResearchDef, Stage, ZoneDef } from '../data/types.ts';
-import { CLEARING_COST, inBounds, tileIndex, zoneDef, zoneIdAt, zoneNeighbours } from '../data/world.ts';
+import { mapDef, zoneOf, type WorldMap } from '../data/maps.ts';
+import type { BuildingDef, EventDef, ModifierKey, ResearchDef, Stage, ZoneDef } from '../data/types.ts';
+import { CLEARING_COST, inBounds, tileIndex, zoneIdAt, zoneNeighbours } from '../data/world.ts';
 import { findCombos, gapBetween } from './combos.ts';
 import { Grid, currentTerrain, edgeTiles, footprint, tilesOf } from './grid.ts';
 import { computeMetrics, maintenanceOf, modifier, willingness, type Metrics } from './metrics.ts';
@@ -72,6 +73,9 @@ export class City {
   /** Fractional hour of the day, 0-24. */
   get hour(): number { return (this.state.tick % TICKS_PER_DAY) / TICKS_PER_HOUR; }
   private get totalHours(): number { return Math.floor(this.state.tick / TICKS_PER_HOUR); }
+  get map(): WorldMap { return mapDef(this.state.map); }
+  /** Everything that changes a rate for the whole city, multiplied together. Points for `happiness`. */
+  modifier(key: ModifierKey): number { return modifier(this.state, this.grid, key); }
 
   /** Advance exactly one fixed step. */
   step(): void {
@@ -82,7 +86,7 @@ export class City {
   }
 
   private advanceConstruction(): void {
-    const speed = modifier(this.state, 'buildSpeed');
+    const speed = this.modifier('buildSpeed');
     let finished: { building: Building; upgrade: boolean }[] | undefined;
     for (const b of this.state.buildings) {
       if (b.status === 'active') continue;
@@ -142,7 +146,7 @@ export class City {
     const housing = this.metrics.housing;
     const target = housing * willingness(s.happiness);
     let change: number;
-    if (s.population < target) change = Math.max(0.5, (target - s.population) * 0.06) * modifier(s, 'growth');
+    if (s.population < target) change = Math.max(0.5, (target - s.population) * 0.06) * this.modifier('growth');
     else if (s.population > housing) change = -Math.max(1, (s.population - housing) * 0.35);
     else change = (target - s.population) * 0.05;
     s.flow += change;
@@ -253,16 +257,15 @@ export class City {
 
   // ---- Construction -----------------------------------------------------
 
-  isUnlocked(def: BuildingDef): boolean {
-    return !def.unique && this.state.stage >= def.stage && (!def.research || this.state.research.includes(def.research));
-  }
+  isUnlocked(def: BuildingDef): boolean { return !def.unique && this.lockReason(def) === null; }
   lockReason(def: BuildingDef): string | null {
+    if (def.landmark && this.state.buildings.some((b) => b.def === def.id)) return 'Already in your city. Tap it to build the next phase';
     if (this.state.stage < def.stage) return `Unlocks at the ${stageDef(def.stage).name} stage`;
     if (def.research && !this.state.research.includes(def.research)) return `Needs research: ${researchDef(def.research).name}`;
     return null;
   }
 
-  priceOf(def: BuildingDef): number { return Math.round(def.cost * modifier(this.state, 'buildCost')); }
+  priceOf(def: BuildingDef): number { return Math.round(def.cost * this.modifier('buildCost')); }
 
   /** Total price at a spot, including clearing trees and rocks. */
   priceAt(def: BuildingDef, x: number, y: number, rot: 0 | 1): number {
@@ -274,11 +277,11 @@ export class City {
     return this.priceOf(def) + clearing;
   }
 
-  private tileProblem(x: number, y: number): string | null {
+  private tileProblem(x: number, y: number, bridge = false): string | null {
     if (!inBounds(x, y)) return 'Outside the map.';
     if (!this.state.zones.includes(zoneIdAt(x, y))) return 'Unlock this land first.';
     const t = tileIndex(x, y);
-    if (currentTerrain(this.state, t) === 'water') return 'Cannot build on water.';
+    if (!bridge && currentTerrain(this.state, t) === 'water') return 'Cannot build on water.';
     if (this.grid.occupant[t]) return 'Something is already here.';
     return null;
   }
@@ -327,14 +330,14 @@ export class City {
   byId(id: number): Building | undefined { return this.state.buildings.find((b) => b.id === id); }
 
   upgradeCost(b: Building): number {
-    return Math.round(this.priceOf(buildingDef(b.def)) * (LEVELS.cost[b.level] ?? 0));
+    return Math.round(this.priceOf(buildingDef(b.def)) * levelCost(buildingDef(b.def), b.level + 1));
   }
   canUpgrade(b: Building): Result {
     const def = buildingDef(b.def);
     if (def.unique) return no('Grows with the city stage.');
     if (b.level >= MAX_LEVEL) return no('Already at the top level.');
     if (b.status !== 'active') return no('Wait until work is finished.');
-    const stage = Math.max(LEVELS.stage[b.level] as number, def.stage) as Stage;
+    const stage = levelStage(def, b.level + 1);
     if (this.state.stage < stage) return no(`Level ${b.level + 1} unlocks at the ${stageDef(stage).name} stage.`);
     return OK;
   }
@@ -385,12 +388,16 @@ export class City {
   // ---- Roads ------------------------------------------------------------
 
   canRoad(x: number, y: number): Result {
-    const problem = this.tileProblem(x, y);
+    const problem = this.tileProblem(x, y, true);
     if (problem) return no(problem);
     if (this.grid.road[tileIndex(x, y)]) return no('There is already a road here.');
     return OK;
   }
-  roadCost(x: number, y: number): number { return ROAD_COST + CLEARING_COST[currentTerrain(this.state, tileIndex(x, y))]; }
+  /** A road on water is a bridge, and costs more. */
+  roadCost(x: number, y: number): number {
+    const ground = currentTerrain(this.state, tileIndex(x, y));
+    return ground === 'water' ? BRIDGE_COST : ROAD_COST + CLEARING_COST[ground];
+  }
 
   /** Lays every valid tile it can afford. Returns how many were laid. */
   buildRoads(tiles: readonly { x: number; y: number }[]): { laid: number; reason?: string } {
@@ -419,7 +426,7 @@ export class City {
     const t = tileIndex(x, y);
     if (!inBounds(x, y) || !this.grid.road[t]) return no('No road here.');
     this.state.roads = this.state.roads.filter((r) => r !== t);
-    this.invest(-ROAD_COST * REFUND_FINISHED);
+    this.invest(-(currentTerrain(this.state, t) === 'water' ? BRIDGE_COST : ROAD_COST) * REFUND_FINISHED);
     this.layoutChanged();
     return OK;
   }
@@ -427,7 +434,7 @@ export class City {
   // ---- Land -------------------------------------------------------------
 
   canUnlockZone(id: number): Result {
-    const z = zoneDef(id);
+    const z = zoneOf(this.state.map, id);
     if (this.state.zones.includes(id)) return no('You already own this land.');
     if (!zoneNeighbours(id).some((n) => this.state.zones.includes(n))) return no('Unlock a neighbouring area first.');
     if (this.state.stage < z.stage) return no(`Available at the ${stageDef(z.stage).name} stage.`);
@@ -436,7 +443,7 @@ export class City {
   unlockZone(id: number): Result {
     const can = this.canUnlockZone(id);
     if (!can.ok) return can;
-    const z = zoneDef(id);
+    const z = zoneOf(this.state.map, id);
     if (this.state.treasury < z.cost) return no('Not enough money.');
     this.invest(z.cost);
     this.state.zones.push(id);
@@ -722,7 +729,7 @@ export class City {
   }
 
   /** Adds a one-off timed effect from outside the simulation (for example a verified reward). */
-  addModifier(source: string, key: Parameters<typeof modifier>[1], value: number, hours: number): void {
+  addModifier(source: string, key: ModifierKey, value: number, hours: number): void {
     this.state.modifiers.push({ source, key, value, hours });
     this.refresh();
   }

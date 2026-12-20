@@ -31,6 +31,10 @@ export const R = {
   metal: ramp('303650 47506b 64708a 8793a7 aebac6 dbe3e6'),
   water: ramp('1c3c6c 23518a 2d6ca6 4190bf 68b5d1 a8dde3'),
   red2: ramp('5a1f2f 8a2b35 b83c3a d9594a ee8066 f9b08d'),
+  dune: ramp('94643f b07f4f c99a62 d9b077 e6c48d f3dcae'),
+  mesa: ramp('4f2730 733634 9c4a37 bd6542 d98a5a efb684'),
+  lagoon: ramp('1a5877 1c7590 2596a6 47b9b6 7dd6c5 c3f1dd'),
+  ice: ramp('2c4b76 3a6797 5489b2 80afcc b2d5e3 e0f2f6'),
   skin: ramp('6b4038 8f5a48 b67d5f d6a07b ebc29c f8dfc0'),
 } as const;
 export type RampName = keyof typeof R;
@@ -39,7 +43,7 @@ export type RampName = keyof typeof R;
  * The colours of the seasons. The game repaints the finished artwork at run time:
  * because every pixel comes from a ramp, swapping exact colours is enough.
  */
-const SNOW = ramp('7c8db3 9fb1cf c0d1e5 dbe7f2 eef5fa ffffff');
+export const SNOW = ramp('7c8db3 9fb1cf c0d1e5 dbe7f2 eef5fa ffffff');
 export const SKINS: Record<string, readonly (readonly [Ramp, Ramp])[]> = {
   autumn: [
     [R.leaf, ramp('4a2b33 713a30 a04f2f c9733a e39b4b f5c668')],

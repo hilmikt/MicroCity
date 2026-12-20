@@ -18,8 +18,8 @@ export default defineConfig({
   reporter: [['list']],
   use: { screenshot: 'only-on-failure' },
   projects: [
-    { name: 'desktop', testMatch: /(playthrough|city|layout|living-city)\.spec\.ts/, use: { ...chrome, viewport: { width: 1280, height: 800 }, baseURL: SITE } },
-    { name: 'mobile', testMatch: /(playthrough|city|living-city)\.spec\.ts/, use: { ...phone, baseURL: SITE } },
+    { name: 'desktop', testMatch: /(playthrough|city|layout|living-city|maps)\.spec\.ts/, use: { ...chrome, viewport: { width: 1280, height: 800 }, baseURL: SITE } },
+    { name: 'mobile', testMatch: /(playthrough|city|living-city|maps)\.spec\.ts/, use: { ...phone, baseURL: SITE } },
     { name: 'playables', testMatch: /playables\.spec\.ts/, use: { ...phone, baseURL: 'http://localhost:4174' } },
   ],
   webServer: [

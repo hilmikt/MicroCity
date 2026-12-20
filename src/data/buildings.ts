@@ -1,4 +1,4 @@
-import type { BuildingDef, Category } from './types.ts';
+import type { BuildingDef, Category, Stage } from './types.ts';
 
 type Optional = 'sprite' | 'powerUse' | 'waterUse' | 'needsRoad' | 'jobs';
 type DefInput = Omit<BuildingDef, Optional> & Partial<Pick<BuildingDef, Optional>>;
@@ -202,7 +202,50 @@ export const BUILDINGS: readonly BuildingDef[] = [
     cost: 650000, buildHours: 36, maintenance: 8500, jobs: 260, powerUse: 200, waterUse: 80, recreation: 22000, tourism: 1500, appeal: 0.08,
     description: 'Match days bring the whole metropolis together.',
   }),
+
+  // Landmarks
+  def({
+    id: 'founders_statue', name: "Founders' Statue", category: 'landmark', size: [1, 1], stage: 1, needsRoad: false,
+    cost: 1500, buildHours: 8, maintenance: 5, recreation: 60, appeal: 0.1,
+    landmark: { phases: ['Plinth', 'Pedestal', 'Statue'], boost: { happiness: 2 }, reward: '+2 happiness' },
+    description: 'The first mayor, in bronze. Someone will put a scarf on it.',
+  }),
+  def({
+    id: 'clock_tower', name: 'Clock Tower', category: 'landmark', size: [1, 1], stage: 2, needsRoad: false,
+    cost: 9000, buildHours: 14, maintenance: 40, jobs: 2, powerUse: 3, tourism: 30, appeal: 0.06,
+    landmark: { phases: ['Base', 'Tower', 'Clock and bell'], boost: { buildSpeed: 1.2 }, reward: 'Building is 20% faster' },
+    description: 'Everyone is on time now, builders most of all.',
+  }),
+  def({
+    id: 'lighthouse', name: 'Lighthouse', category: 'landmark', size: [1, 1], stage: 2, needsRoad: false, needsShore: true,
+    cost: 12000, buildHours: 14, maintenance: 55, jobs: 3, powerUse: 5, tourism: 50,
+    landmark: { phases: ['Rock base', 'Tower', 'Lamp room'], boost: { commerce: 1.06 }, reward: 'Shops earn 6% more' },
+    description: 'Guides ships and shoppers in. Must touch water.',
+  }),
+  def({
+    id: 'glass_garden', name: 'Glass Garden', category: 'landmark', size: [2, 2], stage: 3,
+    cost: 110000, buildHours: 24, maintenance: 900, jobs: 30, powerUse: 30, waterUse: 40, recreation: 3000, tourism: 400, appeal: 0.12,
+    landmark: { phases: ['Foundations', 'Steel ribs', 'Glass and palms'], boost: { food: 1.1, happiness: 2 }, reward: 'Farms +10%, +2 happiness' },
+    description: 'A jungle under a glass dome, warm in any weather.',
+  }),
+  def({
+    id: 'sky_wheel', name: 'Sky Wheel', category: 'landmark', size: [3, 3], stage: 3,
+    cost: 220000, buildHours: 30, maintenance: 1800, jobs: 60, powerUse: 60, recreation: 4000, tourism: 1200, appeal: 0.08,
+    landmark: { phases: ['Foundations', 'Towers', 'The wheel'], boost: { commerce: 1.08 }, reward: 'Shops earn 8% more' },
+    description: 'A giant wheel that lights up the night.',
+  }),
+  def({
+    id: 'space_center', name: 'Space Center', category: 'landmark', size: [4, 4], stage: 4,
+    cost: 1400000, buildHours: 48, maintenance: 15000, jobs: 500, powerUse: 300, waterUse: 80, tourism: 3000, exportDemand: 20000,
+    landmark: { phases: ['Launch pad', 'Assembly hall', 'The rocket'], boost: { industry: 1.1, tech: 1.5 }, reward: 'Industry +10%, tech points +50%' },
+    description: 'From a single road to the stars. Launches every other day.',
+  }),
 ];
+
+export const LANDMARKS: readonly BuildingDef[] = BUILDINGS.filter((b) => b.landmark);
+
+/** The picture that represents a building in lists: landmarks show what they will become. */
+export const portrait = (def: BuildingDef): string => `${def.sprite}_${def.landmark ? 3 : 1}_0`;
 
 const byId = new Map(BUILDINGS.map((b) => [b.id, b]));
 
@@ -220,11 +263,15 @@ export const CATEGORIES: readonly { id: Category; name: string; icon: string }[]
   { id: 'industrial', name: 'Industry', icon: 'factory' },
   { id: 'public', name: 'Services', icon: 'health' },
   { id: 'recreation', name: 'Parks', icon: 'park' },
+  { id: 'landmark', name: 'Landmarks', icon: 'star' },
 ];
 
 export const MAX_LEVEL = 3;
 export const ROAD_COST = 40;
 export const ROAD_MAINTENANCE = 1;
+/** A road on water. */
+export const BRIDGE_COST = 260;
+export const BRIDGE_MAINTENANCE = 5;
 
 /** Index = level - 1. */
 export const LEVELS = {
@@ -237,3 +284,9 @@ export const LEVELS = {
   /** Stage needed for this level. */
   stage: [1, 2, 3],
 } as const;
+
+/** Price of reaching a level, relative to the base price. Every phase of a landmark costs the same. */
+export const levelCost = (def: BuildingDef, level: number): number => (def.landmark ? 1 : LEVELS.cost[level - 1] ?? 0);
+/** Earliest stage for a level of a building. */
+export const levelStage = (def: BuildingDef, level: number): Stage =>
+  (def.landmark ? def.stage : Math.max(def.stage, LEVELS.stage[level - 1] ?? 1)) as Stage;

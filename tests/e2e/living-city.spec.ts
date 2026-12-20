@@ -34,7 +34,8 @@ test('a lost cat can be found on the map', async ({ page }) => {
   const at = await page.evaluate(() => { const { scene, city } = window.microcity.game; const r = city?.state.request; return r ? scene.tileToCss(r.x, r.y) : { x: 0, y: 0 }; });
   if (await isTouch(page)) await page.touchscreen.tap(at.x, at.y); else await page.mouse.click(at.x, at.y);
   await expect.poll(() => state(page, (s) => s.stats.requestsDone)).toBe(1);
-  await expect(page.locator('.toast', { hasText: 'purring' })).toBeVisible();
+  // Small screens show only the two newest messages, so this one may be out of sight already.
+  await expect(page.locator('.toast', { hasText: 'purring' })).toBeAttached();
 });
 
 test('the combo collection shows what was found and what to try', async ({ page }) => {

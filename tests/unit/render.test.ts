@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createDemoCity } from '../../src/app/demoCity.ts';
 import { BUILDINGS, buildingDef } from '../../src/data/buildings.ts';
-import { MAP_SIZE, TERRAIN, tileIndex, tileX, tileY } from '../../src/data/world.ts';
+import { mapDef } from '../../src/data/maps.ts';
+import { MAP_SIZE, tileIndex, tileX, tileY } from '../../src/data/world.ts';
 import art from '../../src/generated/art.json' with { type: 'json' };
 import { lightAt, multiply } from '../../src/render/daylight.ts';
 import { drawOrder, type Footprint } from '../../src/render/depth.ts';
@@ -90,7 +91,7 @@ describe('menu showcase city', () => {
         const t = tileIndex(x, y);
         expect(seen.has(t), `${b.def} at ${x},${y} overlaps`).toBe(false);
         expect(city.grid.road[t], `${b.def} at ${x},${y} stands on a road`).toBe(0);
-        expect(TERRAIN[t]).not.toBe('water');
+        expect(mapDef(city.state.map).terrain[t]).not.toBe('water');
         seen.add(t);
       }
     }

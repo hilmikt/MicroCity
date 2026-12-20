@@ -1,9 +1,10 @@
+import { DEFAULT_MAP, type MapId } from '../data/maps.ts';
 import { START_ROADS, START_ZONES, TOWN_HALL_POS, tileIndex } from '../data/world.ts';
 import { TOWN_HALL } from '../data/buildings.ts';
 import { FIRST_REQUEST_HOUR } from '../data/requests.ts';
 import type { ModifierKey, Stage } from '../data/types.ts';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 export const STARTING_TREASURY = 10_000;
 export const TICKS_PER_HOUR = 20;
@@ -100,6 +101,8 @@ export interface Stats {
 export interface CityState {
   version: number;
   name: string;
+  /** Where the city stands. Never changes. */
+  map: MapId;
   tick: number;
   treasury: number;
   taxRate: number;
@@ -151,10 +154,11 @@ export const sum = (o: Record<string, number>): number => Object.values(o).reduc
 export const cents = (n: number): number => Math.round(n * 100) / 100;
 export const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n));
 
-export function createState(name: string, seed: number): CityState {
+export function createState(name: string, seed: number, map: MapId = DEFAULT_MAP): CityState {
   return {
     version: SAVE_VERSION,
     name,
+    map,
     tick: START_TICK,
     treasury: STARTING_TREASURY,
     taxRate: 0.1,

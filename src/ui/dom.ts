@@ -57,14 +57,15 @@ export function button(label: Child | Child[], onclick: () => void, opts: { clas
 }
 
 /** Draws an atlas frame into a small canvas, scaled by a whole number and centred. */
-export function thumbnail(source: CanvasImageSource, f: FrameInfo, boxW: number, boxH: number): HTMLCanvasElement {
+export function thumbnail(source: CanvasImageSource, f: FrameInfo, boxW: number, boxH: number, smooth = false): HTMLCanvasElement {
   const dpr = Math.min(3, Math.max(1, Math.round(window.devicePixelRatio || 1)));
   const c = h('canvas', { class: 'thumb', 'aria-hidden': 'true', style: `width:${boxW}px;height:${boxH}px` });
   c.width = boxW * dpr;
   c.height = boxH * dpr;
   const g = c.getContext('2d');
   if (!g) return c;
-  g.imageSmoothingEnabled = false;
+  g.imageSmoothingEnabled = smooth;
+  g.imageSmoothingQuality = 'high';
   const fit = Math.min(c.width / f.w, c.height / f.h);
   const s = fit >= 1 ? Math.min(Math.floor(fit), 2 * dpr) : fit;
   const w = Math.round(f.w * s);

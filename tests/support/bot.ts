@@ -1,7 +1,8 @@
-import { BUILDINGS, buildingDef } from '../../src/data/buildings.ts';
+import { BUILDINGS, LANDMARKS, buildingDef } from '../../src/data/buildings.ts';
 import { RESEARCH } from '../../src/data/research.ts';
 import type { BuildingDef } from '../../src/data/types.ts';
-import { MAP_SIZE, ZONES, inBounds, tileIndex, zoneIdAt } from '../../src/data/world.ts';
+import type { MapId } from '../../src/data/maps.ts';
+import { MAP_SIZE, inBounds, tileIndex, zoneIdAt } from '../../src/data/world.ts';
 import { City } from '../../src/sim/City.ts';
 import { TICKS_PER_HOUR, createState } from '../../src/sim/state.ts';
 import { edgeTiles, footprint } from '../../src/sim/grid.ts';
@@ -14,6 +15,11 @@ export interface Strategy {
   upgrades: boolean;
   /** Ignore what the city needs and only ever buy from this list. */
   spam?: string[];
+  map?: MapId;
+  /** Also builds landmarks when there is money to spare. */
+  landmarks?: boolean;
+  /** Rebuilds whole blocks once rich, the way an experienced player does late in the game. */
+  renews?: boolean;
 }
 
 const ROAD_ROWS = [11, 7, 15, 3, 19];
@@ -37,7 +43,7 @@ export class Bot {
 
   constructor(strategy: Strategy, seed = 1) {
     this.strategy = strategy;
-    this.city = new City(createState('Botville', seed));
+    this.city = new City(createState('Botville', seed, strategy.map));
     this.city.setTax(strategy.tax);
     this.city.on((e) => {
       if (e.type === 'stage') this.milestones[`stage${e.stage}`] = this.city.day;
@@ -67,9 +73,19 @@ export class Bot {
     }
     const next = RESEARCH.filter((r) => c.canResearch(r).ok).sort((a, b) => a.cost - b.cost)[0];
     if (next) c.research(next.id);
-    if (s.stage === 4 && s.treasury > 1_000_000) this.mayor = true;
+    if (this.strategy.renews && s.stage >= 3 && s.treasury > 1_000_000) this.mayor = true;
+    if (this.strategy.landmarks) this.monument();
     if (this.mayor) this.renewBlock();
     else for (let i = 0; i < 12; i++) if (!this.improve()) break;
+  }
+
+  private monument(): void {
+    const c = this.city;
+    const budget = c.state.treasury / 3;
+    for (const d of LANDMARKS) {
+      const b = c.state.buildings.find((o) => o.def === d.id);
+      if (b ? c.canUpgrade(b).ok && c.upgradeCost(b) < budget && c.upgrade(b.id).ok : c.isUnlocked(d) && c.priceOf(d) < budget && this.place(d)) return;
+    }
   }
 
   /** What a rich mayor does late in the game: clear a few small lots and build the biggest thing the city needs. */
@@ -83,15 +99,15 @@ export class Bot {
     const wanted: [boolean, string][] = [
       [m.power.supply < m.power.demand + 400, 'solar_farm'],
       [m.water.supply < m.water.demand + growth, 'water_plant'],
-      [m.food.production < (s.population + growth) * 0.5, 'large_farm'],
-      [m.services.health < 0.95, 'hospital'],
-      [m.services.education < 0.95, 'university'], [m.services.education < 0.95, 'school'],
+      [m.food.production < (s.population + growth) * 0.5, 'large_farm'], [m.food.production < s.population * 0.5, 'dairy_farm'],
+      [m.services.health < 0.9, 'hospital'],
+      [m.services.education < 0.9, 'university'], [m.services.education < 0.95, 'school'],
       [m.services.recreation < 0.9, 'stadium'], [m.services.recreation < 0.9, 'city_park'],
       [m.services.sanitation < 0.8, 'sanitation_depot'],
-      [m.employment < 0.35, 'office_tower'],
-      [true, 'skyscraper'],
+      [m.employment < 0.35 && s.treasury < 6_000_000, 'office_tower'],
+      [m.housing < 26_000, s.stage === 4 ? 'skyscraper' : 'premium_apartment'],
     ];
-    for (const [short, id] of wanted) if (short && this.renewWith(id)) return;
+    for (const [short, id] of wanted) if (short && c.isUnlocked(buildingDef(id)) && this.renewWith(id)) return;
   }
 
   private renewWith(need: string): boolean {
@@ -102,7 +118,9 @@ export class Bot {
     if (better) return c.upgrade(better.id).ok;
     if (s.treasury < c.priceOf(def) * 1.3) return true; // save up
     if (this.place(def)) return true;
-    const small = new Set(['small_house', 'family_house', 'apartment', 'premium_apartment', 'grocery_store', 'general_store', 'restaurant', 'water_well', 'small_park', 'brick_factory', 'textile_factory', 'sawmill', 'small_farm', 'dairy_farm', ...MOVABLE]);
+    const small = new Set(['small_house', 'family_house', 'apartment', 'premium_apartment', 'grocery_store', 'general_store', 'restaurant', 'water_well', 'small_park', 'brick_factory', 'textile_factory', 'sawmill', 'small_farm', ...(need === 'large_farm' ? ['dairy_farm'] : []), ...MOVABLE]);
+    // With millions in the bank, jobs and taxes matter less than homes.
+    if (s.treasury > 6_000_000) for (const id of ['electronics_plant', 'office_tower', 'fishing_dock']) small.add(id);
     const lots: { x: number; y: number; ids: number[]; lost: number }[] = [];
     const [w, h] = footprint(def, 0);
     for (let y = 0; y + h <= MAP_SIZE; y++) for (let x = 0; x + w <= MAP_SIZE; x++) {
@@ -158,16 +176,16 @@ export class Bot {
   private buyBest(value: (d: BuildingDef) => number | undefined, reserve: number, urgent = false): boolean {
     const c = this.city;
     const budget = c.state.treasury - reserve;
-    const options = BUILDINGS.filter((d) => value(d) && c.isUnlocked(d) && c.priceOf(d) * 1.1 + 80 <= budget && this.canRun(d))
+    const options = BUILDINGS.filter((d) => value(d) && !d.landmark && c.isUnlocked(d) && c.priceOf(d) * 1.1 + 80 <= budget && this.canRun(d))
       .sort((a, b) => (value(b) as number) / (b.size[0] * b.size[1]) - (value(a) as number) / (a.size[0] * a.size[1]));
     for (const d of options) if (this.place(d)) return true;
     if (this.strategy.upgrades) {
       const up = c.state.buildings
-        .filter((b) => value(buildingDef(b.def)) && c.canUpgrade(b).ok && c.upgradeCost(b) <= budget)
+        .filter((b) => value(buildingDef(b.def)) && !buildingDef(b.def).landmark && c.canUpgrade(b).ok && c.upgradeCost(b) <= budget)
         .sort((a, b) => c.upgradeCost(b) - c.upgradeCost(a))[0];
       if (up) return c.upgrade(up.id).ok;
     }
-    const cheapest = BUILDINGS.some((d) => value(d) && c.isUnlocked(d) && c.priceOf(d) * 1.1 + 80 <= budget);
+    const cheapest = BUILDINGS.some((d) => value(d) && !d.landmark && c.isUnlocked(d) && c.priceOf(d) * 1.1 + 80 <= budget);
     return cheapest && (this.extendRoad() || this.expand() || this.redevelop(urgent));
   }
 
@@ -194,16 +212,32 @@ export class Bot {
   private extendRoad(): boolean {
     const c = this.city;
     const todo: { x: number; y: number }[] = [];
+    const bridges: { x: number; y: number }[] = [];
     for (let y = 0; y < MAP_SIZE; y++) for (let x = 0; x < MAP_SIZE; x++) {
       if (!(ROAD_ROWS.includes(y) || ROAD_COLS.includes(x)) || !c.canRoad(x, y).ok) continue;
-      if (edgeTiles(x, y, 1, 1).some((t) => c.grid.network[t])) todo.push({ x, y });
+      if (edgeTiles(x, y, 1, 1).some((t) => c.grid.network[t])) (c.map.terrain[tileIndex(x, y)] === 'water' ? bridges : todo).push({ x, y });
     }
+    if (todo.length === 0 && c.state.stage >= 2 && c.state.treasury > 5000) todo.push(...bridges.filter((t) => this.leadsToLand(t.x, t.y)));
     return todo.length > 0 && c.buildRoads(todo.slice(0, 3)).laid > 0;
+  }
+
+  /** Is there owned land across the water, within a few tiles in a straight line and not reached yet? */
+  private leadsToLand(x: number, y: number): boolean {
+    const c = this.city;
+    return ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).some(([dx, dy]) => {
+      for (let k = 1; k <= 8; k++) {
+        const i = x + dx * k;
+        const j = y + dy * k;
+        if (!(ROAD_ROWS.includes(j) || ROAD_COLS.includes(i)) || !inBounds(i, j) || !c.state.zones.includes(zoneIdAt(i, j))) return false;
+        if (c.map.terrain[tileIndex(i, j)] !== 'water') return !c.grid.network[tileIndex(i, j)];
+      }
+      return false;
+    });
   }
 
   private expand(): boolean {
     const c = this.city;
-    const z = ZONES.filter((o) => c.canUnlockZone(o.id).ok).sort((a, b) => a.cost - b.cost)[0];
+    const z = c.map.zones.filter((o) => c.canUnlockZone(o.id).ok).sort((a, b) => a.cost - b.cost)[0];
     this.saving = z !== undefined && z.cost > c.state.treasury * 0.7;
     return z && !this.saving ? c.unlockZone(z.id).ok : false;
   }

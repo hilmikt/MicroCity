@@ -1,6 +1,7 @@
-import { buildingDef, TOWN_HALL } from '../data/buildings.ts';
-import { MAP_SIZE, TERRAIN, inBounds, terrainAt, tileIndex, tileX, tileY, zoneDef, zoneIdAt } from '../data/world.ts';
-import type { BuildingDef, Terrain } from '../data/types.ts';
+import { buildingDef, MAX_LEVEL, TOWN_HALL } from '../data/buildings.ts';
+import { mapDef, terrainOf, zoneOf, type MapId } from '../data/maps.ts';
+import { MAP_SIZE, inBounds, tileIndex, tileX, tileY, zoneIdAt } from '../data/world.ts';
+import type { BuildingDef, ModifierKey, Terrain } from '../data/types.ts';
 import { comboBonuses, findCombos, gapBetween } from './combos.ts';
 import { clamp, type CityState } from './state.ts';
 
@@ -38,9 +39,14 @@ export class Grid {
   readonly combos: ReadonlyMap<string, ReadonlySet<number>>;
   /** Output multiplier from combos. Missing means none. */
   readonly comboBonus: ReadonlyMap<number, number>;
+  /** City-wide effects of finished landmarks. */
+  readonly boosts = new Map<ModifierKey, number>();
+  /** Roads that stand on water. */
+  readonly bridges: number = 0;
 
   constructor(state: CityState) {
-    for (const r of state.roads) this.road[r] = 1;
+    const { terrain } = mapDef(state.map);
+    for (const r of state.roads) { this.road[r] = 1; if (terrain[r] === 'water') this.bridges++; }
     const cleared = new Set(state.cleared);
     for (const b of state.buildings) {
       const [w, h] = footprint(buildingDef(b.def), b.rot);
@@ -50,7 +56,13 @@ export class Grid {
     for (const b of state.buildings) {
       const def = buildingDef(b.def);
       this.connected.set(b.id, !def.needsRoad || this.touchesNetwork(def, b.x, b.y, b.rot));
-      this.outputBonus.set(b.id, outputBonusAt(def, b.x, b.y, b.rot, cleared));
+      this.outputBonus.set(b.id, outputBonusAt(state.map, def, b.x, b.y, b.rot, cleared));
+      if (def.landmark && b.level === MAX_LEVEL && b.status === 'active' && !b.off && this.connected.get(b.id)) {
+        for (const [key, v] of Object.entries(def.landmark.boost) as [ModifierKey, number][]) {
+          const before = this.boosts.get(key);
+          this.boosts.set(key, before === undefined ? v : key === 'happiness' ? before + v : before * v);
+        }
+      }
     }
     this.scoreHomes(state);
     this.combos = findCombos(state.buildings.filter((b) => b.status !== 'building' && !b.off));
@@ -98,11 +110,11 @@ export class Grid {
   }
 }
 
-/** Land bonus (zone and surrounding terrain) a building gets at a position. 1 = none. */
-export function outputBonusAt(def: BuildingDef, x: number, y: number, rot: 0 | 1, cleared: ReadonlySet<number>): number {
+/** Land bonus (map, zone and surrounding terrain) a building gets at a position. 1 = none. */
+export function outputBonusAt(map: MapId, def: BuildingDef, x: number, y: number, rot: 0 | 1, cleared: ReadonlySet<number>): number {
   const [w, h] = footprint(def, rot);
-  let mult = 1;
-  const zone = zoneDef(zoneIdAt(x, y));
+  let mult = mapDef(map).yields[def.id] ?? 1;
+  const zone = zoneOf(map, zoneIdAt(x, y));
   if (zone.bonus?.category === def.category) mult *= zone.bonus.mult;
   const tb = def.terrainBonus;
   if (tb) {
@@ -110,7 +122,7 @@ export function outputBonusAt(def: BuildingDef, x: number, y: number, rot: 0 | 1
     for (let j = y - tb.radius; j < y + h + tb.radius; j++) {
       for (let i = x - tb.radius; i < x + w + tb.radius; i++) {
         if (!inBounds(i, j)) continue;
-        if (terrainAt(i, j) === tb.terrain && !cleared.has(tileIndex(i, j))) n++;
+        if (terrainOf(map, i, j) === tb.terrain && !cleared.has(tileIndex(i, j))) n++;
       }
     }
     mult *= 1 + Math.min(tb.max, n * tb.perTile);
@@ -120,6 +132,6 @@ export function outputBonusAt(def: BuildingDef, x: number, y: number, rot: 0 | 1
 
 /** Terrain as it looks now: cleared forest and rock count as grass. */
 export const currentTerrain = (state: CityState, t: number): Terrain => {
-  const base = TERRAIN[t] as Terrain;
+  const base = mapDef(state.map).terrain[t] as Terrain;
   return base !== 'water' && state.cleared.includes(t) ? 'grass' : base;
 };
