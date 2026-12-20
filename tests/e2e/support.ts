@@ -21,12 +21,13 @@ export const test = base.extend<{ trouble: string[] }>({
 });
 export { expect };
 
-export const isTouch = (page: Page): Promise<boolean> => page.evaluate(() => navigator.maxTouchPoints > 0);
+/** Asks the test setup: the browser itself can report the touch screen of the computer. */
+export const isTouch = (_page: Page): boolean => base.info().project.use.hasTouch === true;
 export const id = (name: string): string => `[data-id="${name}"]`;
 
 export async function press(page: Page, selector: string): Promise<void> {
   const el = page.locator(selector).first();
-  if (await isTouch(page)) await el.tap(); else await el.click();
+  if (isTouch(page)) await el.tap(); else await el.click();
 }
 export async function open(page: Page): Promise<void> {
   await page.goto('/');
@@ -63,13 +64,13 @@ export async function reveal(page: Page, x: number, y: number): Promise<{ x: num
 }
 export async function pressTile(page: Page, x: number, y: number): Promise<void> {
   const p = await reveal(page, x, y);
-  if (await isTouch(page)) await page.touchscreen.tap(p.x, p.y); else await page.mouse.click(p.x, p.y);
+  if (isTouch(page)) await page.touchscreen.tap(p.x, p.y); else await page.mouse.click(p.x, p.y);
 }
 
 /** Real touch drag through the browser's input pipeline. */
 export async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }, steps = 12): Promise<void> {
   const at = (i: number): { x: number; y: number } => ({ x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps });
-  if (await isTouch(page)) {
+  if (isTouch(page)) {
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
     for (let i = 1; i <= steps; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [at(i)] }); await page.waitForTimeout(16); }
@@ -92,7 +93,7 @@ export async function build(page: Page, def: string, category: string, x: number
   await expect(page.locator('.mode-bar')).toBeVisible();
   await pressTile(page, x, y);
   // A mouse click builds; a tap only moves the plan, so thumbs never build by accident.
-  if (await isTouch(page)) await press(page, '.mode-actions .btn.green');
+  if (isTouch(page)) await press(page, '.mode-actions .btn.green');
   await expect.poll(() => count(page, def)).toBe(before + 1);
   const done = page.locator('.mode-actions .btn.grey');
   if (await done.isVisible()) await press(page, '.mode-actions .btn.grey');

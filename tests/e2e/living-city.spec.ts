@@ -32,7 +32,7 @@ test('a lost cat can be found on the map', async ({ page }) => {
   await page.evaluate(() => { const { scene, city } = window.microcity.game; const r = city?.state.request; if (!r) return; const p = scene.tileToCss(r.x, r.y); scene.rig.stop(); scene.rig.pan((innerWidth / 2 - p.x) * scene.rig.density, (innerHeight / 2 - p.y) * scene.rig.density); });
   await page.waitForTimeout(400);
   const at = await page.evaluate(() => { const { scene, city } = window.microcity.game; const r = city?.state.request; return r ? scene.tileToCss(r.x, r.y) : { x: 0, y: 0 }; });
-  if (await isTouch(page)) await page.touchscreen.tap(at.x, at.y); else await page.mouse.click(at.x, at.y);
+  if (isTouch(page)) await page.touchscreen.tap(at.x, at.y); else await page.mouse.click(at.x, at.y);
   await expect.poll(() => state(page, (s) => s.stats.requestsDone)).toBe(1);
   // Small screens show only the two newest messages, so this one may be out of sight already.
   await expect(page.locator('.toast', { hasText: 'purring' })).toBeAttached();

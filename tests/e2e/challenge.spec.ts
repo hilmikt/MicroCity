@@ -1,5 +1,5 @@
 import { PERKS } from '../../src/data/legacy.ts';
-import { dailyFor, dateKey } from '../../src/meta/daily.ts';
+import { challengeCity, dailyFor, dateKey } from '../../src/meta/daily.ts';
 import { DEFAULT_SETTINGS, decodeSave, encodeSave } from '../../src/platform/saveCodec.ts';
 import { grownCity } from './fixtures.ts';
 import { SAVE_KEY, continueCity, expect, id, open, press, startCity, state, test } from './support.ts';
@@ -74,6 +74,24 @@ test('an unfinished challenge can be continued, and older days can be chosen', a
   await press(page, id('date-3'));
   await press(page, id('daily-go'));
   expect(await state(page, (s) => Math.round(s.treasury / 100))).toBe(43);
+});
+
+test('a challenge from weeks ago can still be finished, and a finished one can be visited', async ({ page }) => {
+  const trial = challengeCity(dailyFor('2026-01-05'));
+  trial.treasury = 1234;
+  await page.addInitScript(([k, v]) => localStorage.setItem(k as string, v as string), [SAVE_KEY, encodeSave({ settings: { ...DEFAULT_SETTINGS }, city: null, trial })]);
+  await open(page);
+  await press(page, id('daily'));
+  await expect(page.locator('.date')).toHaveCount(8);
+  await expect(page.locator(id('daily-go'))).toContainText('Continue');
+  await press(page, id('daily-go'));
+  expect(await state(page, (s) => Math.round(s.treasury))).toBe(1234);
+  await page.evaluate(() => { const c = window.microcity.game.city; if (c) c.state.finished = true; window.microcity.game.showMenu(); });
+  await press(page, id('daily'));
+  await expect(page.locator('.date')).toHaveCount(7);
+  await page.evaluate(() => { const c = window.microcity.game.trial?.state.challenge; const d = document.querySelector<HTMLElement>('[data-id=date-0]')?.dataset['date']; if (c && d) c.date = d; window.microcity.ui.dialogs.close(); window.microcity.ui.dialogs.daily(); });
+  await press(page, id('daily-visit'));
+  expect(await state(page, (s) => Math.round(s.treasury))).toBe(1234);
 });
 
 test('a city finished before 1.3 earns its medals on the next start', async ({ page }) => {

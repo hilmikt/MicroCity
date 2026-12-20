@@ -1,5 +1,6 @@
 import type { PlatformAdapter } from './PlatformAdapter.ts';
-import { DEFAULT_SETTINGS, decodeSave, encodeSave, type SaveFile } from './saveCodec.ts';
+import { emptyProfile } from '../meta/profile.ts';
+import { DEFAULT_SETTINGS, decodeSave, encodeSave, salvageProfile, type SaveFile } from './saveCodec.ts';
 
 /** Official limit for ytgame.game.saveData. */
 export const PLATFORM_LIMIT_BYTES = 3 * 1024 * 1024;
@@ -54,7 +55,7 @@ export class SaveManager {
   }
 
   async load(): Promise<LoadResult> {
-    const blank: SaveFile = { settings: { ...DEFAULT_SETTINGS }, city: null };
+    const blank: SaveFile = { settings: { ...DEFAULT_SETTINGS }, city: null, profile: emptyProfile() };
     let text: string | null = null;
     for (let attempt = 1; ; attempt++) {
       try { text = await this.platform.load(); break; } catch (e) {
@@ -71,9 +72,13 @@ export class SaveManager {
       return { status: 'ok', file };
     } catch (e) {
       this.platform.logError(e);
-      return { status: 'corrupt', file: blank };
+      // The city is lost, but medals and legacy may still be readable.
+      return { status: 'corrupt', file: { ...blank, profile: salvageProfile(text) } };
     }
   }
+
+  /** True while an existing save could not be read and must not be replaced. */
+  get locked(): boolean { return !this.unlocked; }
 
   /** The player explicitly started a new city, so the old save may be replaced. */
   allowOverwrite(): void { this.unlocked = true; }

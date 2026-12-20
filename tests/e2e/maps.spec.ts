@@ -45,7 +45,7 @@ test('dragging a road over water builds a bridge at its own price', async ({ pag
   expect(wet).toBeGreaterThan(0);
   const money = await state(page, (s) => s.treasury);
   await drag(page, from, to, 20);
-  if (await isTouch(page)) { const ok = page.locator('.mode-actions .btn.green'); if (await ok.isVisible()) await press(page, '.mode-actions .btn.green'); }
+  if (isTouch(page)) { const ok = page.locator('.mode-actions .btn.green'); if (await ok.isVisible()) await press(page, '.mode-actions .btn.green'); }
   await expect.poll(() => page.evaluate(() => window.microcity.game.city!.grid.bridges)).toBe(wet);
   expect(money - await state(page, (s) => s.treasury)).toBeGreaterThanOrEqual(wet * BRIDGE_COST);
 });

@@ -105,13 +105,15 @@ export class Dialogs {
     const today = dailyFor(dateKey(new Date()));
     const won = game.profile.stars[today.date] ?? 0;
     const { medals } = game.profile;
+    // Nothing can be saved until the old save was read or given up, so nothing is offered that could get lost.
+    const { locked } = game.saves;
     this.open('menu', 'main-menu', 'Main menu', null,
       h('h1', { class: 'logo' }, 'MicroCity'),
       h('p', { class: 'tagline' }, 'Small plots. Big plans.'),
       h('div', { class: 'menu-buttons' }, play,
         button('New City', () => this.newCity(), { class: city ? 'blue big' : 'green big', icon: 'build', id: 'new-city' }),
-        button([h('span', {}, h('b', {}, 'Daily Challenge'), h('small', {}, today.challenge.name)), won ? starRow(won) : null], () => this.daily(), { class: 'gold big', icon: 'sun', id: 'daily' }),
-        button([h('span', {}, 'Legacy'), medals ? h('span', { class: 'badge' }, String(medals)) : null], () => this.legacy(), { class: 'blue big third', icon: 'trophy', id: 'legacy' }),
+        locked ? null : button([h('span', {}, h('b', {}, 'Daily Challenge'), h('small', {}, today.challenge.name)), won ? starRow(won) : null], () => this.daily(), { class: 'gold big', icon: 'sun', id: 'daily' }),
+        locked ? null : button([h('span', {}, 'Legacy'), medals ? h('span', { class: 'badge' }, String(medals)) : null], () => this.legacy(), { class: 'blue big third', icon: 'trophy', id: 'legacy' }),
         button('Help', () => this.help(), { class: 'blue big third', icon: 'scroll', id: 'help', label: 'How to play' }),
         button('Settings', () => this.settings(), { class: 'blue big third', icon: 'gear', id: 'settings' })),
       game.platform.persistent ? null : h('p', { class: 'hint' }, 'Progress is kept only while this page is open.'));
@@ -157,8 +159,11 @@ export class Dialogs {
   daily(picked?: string): void {
     const { game } = this.ui;
     const dates = openDates(dateKey(new Date()));
-    const running = game.trial?.state.finished === false ? game.trial : null;
-    const runDate = running?.state.challenge?.date;
+    const { trial } = game;
+    const runDate = trial?.state.challenge?.date;
+    const over = trial?.state.finished === true;
+    // A challenge that was started in time can be finished at any time.
+    if (runDate && !over && !dates.includes(runDate)) dates.push(runDate);
     const body = h('div', { class: 'daily' });
     const foot = h('div', { class: 'row-buttons' });
     const days = h('div', { class: 'dates', role: 'radiogroup', 'aria-label': 'Day' }, dates.map((d, i) =>
@@ -176,15 +181,15 @@ export class Dialogs {
           h('b', {}, 'Rules'), ...c.rules.map((r) => line('scroll', r)), line(twist.icon, `Bonus of the day: ${twist.text}`)),
         h('div', { class: 'star-table' }, starRow(3), h('span', {}, `by day ${c.days[0]}`), starRow(2), h('span', {}, `by day ${c.days[1]}`), starRow(1), h('span', {}, 'any time. You cannot lose')));
       const start = (): void => game.startChallenge(date);
-      const go = runDate === date
-        ? button('Continue', () => game.enterCity(running), { class: 'green', icon: 'play', id: 'daily-go' })
+      const open = runDate === date;
+      const go = open && !over
+        ? button('Continue', () => game.enterCity(trial), { class: 'green', icon: 'play', id: 'daily-go' })
         : button(best ? 'Play Again' : 'Start', start, { class: 'green', icon: 'play', id: 'daily-go' });
       foot.replaceChildren(button('Back', () => this.close(), { class: 'grey', id: 'daily-back' }),
-        runDate === date ? button('Start Over', start, { class: 'grey', icon: 'rotate', id: 'daily-restart' }) : '', go);
-      const replaces = running && runDate !== date;
-      warning.hidden = !replaces;
+        !open ? '' : over ? button('Visit', () => game.enterCity(trial), { class: 'blue', icon: 'city', id: 'daily-visit' }) : button('Start Over', start, { class: 'grey', icon: 'rotate', id: 'daily-restart' }), go);
+      warning.hidden = !trial || over || open;
     };
-    const warning = h('p', { class: 'caution' }, icon('warn', 1), h('span', {}, `Starting this ends your open challenge, ${running?.state.name ?? ''}.`));
+    const warning = h('p', { class: 'caution' }, icon('warn', 1), h('span', {}, `Starting this ends your open challenge, ${trial?.state.name ?? ''}.`));
     this.open('daily', 'tall', 'Daily challenge', () => this.close(),
       this.heading('sun', 'Daily Challenge'), h('div', { class: 'daily scroll', tabindex: 0 }, days, warning, body), foot);
     pick(picked ?? (runDate && dates.includes(runDate) ? runDate : dates[0] as string));
@@ -304,7 +309,7 @@ export class Dialogs {
     const unavailable = result.status === 'unavailable';
     this.open('load', '', 'Saved city problem', null,
       this.heading('warn', unavailable ? 'Saved city not found' : 'Saved city is damaged'),
-      h('p', {}, unavailable ? 'Your saved city could not be loaded. It has not been changed. Try again, or start a new one.' : 'The saved data could not be read. You can try again or start a new city.'),
+      h('p', {}, unavailable ? 'Your saved city could not be loaded. It has not been changed. Try again, or start a new city. That replaces the saved one, and the medals with it.' : 'The saved data could not be read. You can try again or start a new city.'),
       this.footer(
         button('New City', () => this.close(), { class: 'grey', id: 'load-new' }),
         button('Try Again', () => { this.closeAll(); retry(); }, { class: 'green', icon: 'rotate', id: 'load-retry' })));

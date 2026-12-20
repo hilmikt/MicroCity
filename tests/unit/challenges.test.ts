@@ -5,7 +5,7 @@ import { CITY_MEDALS, NEW_MAP_MEDALS, PERKS, PERK_COST } from '../../src/data/le
 import { hasMap } from '../../src/data/maps.ts';
 import { OPEN_DAYS, challengeCity, dailyFor, dateKey, dayNumber, keyOf, openDates } from '../../src/meta/daily.ts';
 import { STARS_KEPT, buyPerk, emptyProfile, foundCity, perkPrice, recordStars, rewardCity } from '../../src/meta/profile.ts';
-import { DEFAULT_SETTINGS, decodeSave, encodeSave } from '../../src/platform/saveCodec.ts';
+import { DEFAULT_SETTINGS, decodeSave, encodeSave, salvageProfile } from '../../src/platform/saveCodec.ts';
 import { City, type CityEvent } from '../../src/sim/City.ts';
 import { createState } from '../../src/sim/state.ts';
 import { Bot, invariantErrors } from '../support/bot.ts';
@@ -166,6 +166,11 @@ describe('saves with challenges', () => {
       expect(back.trial).toBeNull();
       expect(back.profile).toEqual({ medals: 0, perks: { head_start: 3 }, stars: { '2026-12-20': 3 }, starsTotal: 0, maps: ['snow'], cities: 0 });
     }
+  });
+  it('keep the medals when the city cannot be read', () => {
+    const file = JSON.parse(encodeSave({ settings, city: createState('Mine', 1), profile: { ...emptyProfile(), medals: 7, perks: { good_name: 2 } } }));
+    expect(salvageProfile(JSON.stringify({ ...file, city: { treasury: 'x' } }))).toMatchObject({ medals: 7, perks: { good_name: 2 } });
+    for (const text of ['', 'null', '[]', '{"profile":5}', '{"profile":']) expect(salvageProfile(text)).toEqual(emptyProfile());
   });
   it('stay small enough for the last save before YouTube closes the game', () => {
     const big = (days: number, s = createState('Big', 7)) => { const b = new Bot({ name: 'b', tax: 0.1, everyHours: 4, upgrades: true, state: s }, 7); b.run(days); return b.city.state; };

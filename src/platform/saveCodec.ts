@@ -127,6 +127,10 @@ function decodeProfile(r: Raw): Profile {
   p.starsTotal = int(r['starsTotal'], 0, 0, 1e6);
   return p;
 }
+/** Reads medals and legacy from a save whose city is damaged. */
+export function salvageProfile(text: string): Profile {
+  try { return decodeProfile(obj(obj(JSON.parse(text))['profile'])); } catch { return emptyProfile(); }
+}
 function decodeChallenge(r: Raw): CityState['challenge'] {
   const [id, date, twist] = [r['id'], r['date'], r['twist']];
   return typeof id === 'string' && challengeDef(id) && typeof date === 'string' && dayNumber(date) !== null && typeof twist === 'string' && twistDef(twist) ? { id, date, twist } : null;

@@ -85,7 +85,7 @@ test('placement refuses water, occupied land and missing money', async ({ page }
   await pressTile(page, 9, 9);
   await expect(page.locator('.mode-info')).toContainText(/occupied|already|taken|here/i);
   // The button looks disabled but still explains why, so the tap has to be forced.
-  if (await isTouch(page)) await page.locator('.mode-actions .btn.green').tap({ force: true });
+  if (isTouch(page)) await page.locator('.mode-actions .btn.green').tap({ force: true });
   await expect(page.locator('.toast.bad')).toBeVisible();
   expect(await count(page, 'small_house')).toBe(0);
   await press(page, '.mode-actions .btn:has-text("Turn")');
@@ -181,6 +181,7 @@ test('a damaged save is reported and never silently replaced', async ({ page, tr
   await page.waitForTimeout(2500);
   expect(await page.evaluate((k) => localStorage.getItem(k), SAVE_KEY)).toContain('broken');
   await press(page, id('load-new'));
+  await expect(page.locator(id('daily'))).toHaveCount(0); // It could not be saved yet.
   await press(page, id('new-city'));
   await press(page, id('found'));
   await expect.poll(() => page.evaluate((k) => localStorage.getItem(k) ?? '', SAVE_KEY)).not.toContain('broken');
@@ -201,7 +202,7 @@ test('the map can be dragged, zoomed and explored', async ({ page }) => {
   const b = await view();
   expect(b.x).toBeGreaterThan(a.x + 20);
   expect(b.y).toBeGreaterThan(a.y + 5);
-  if (await isTouch(page)) {
+  if (isTouch(page)) {
     const cdp = await page.context().newCDPSession(page);
     const pair = (d: number): { x: number; y: number }[] => [{ x: mid.x - d, y: mid.y }, { x: mid.x + d, y: mid.y }];
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pair(40) });

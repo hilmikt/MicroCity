@@ -30,6 +30,7 @@ Open the address that Vite prints, usually http://localhost:5173. Progress is sa
 - **Earn money** from taxes, shops and factories. Prices fall when you produce more than the city can use.
 - **Expand** by buying land, researching technology and completing missions.
 - **Recover** from trouble. A city in debt gets help and never ends in a sudden game over.
+- **Come back** for the daily challenge. Stars and finished cities earn medals, and medals buy bonuses for every new city.
 
 | | Mouse and keyboard | Touch |
 | --- | --- | --- |
@@ -42,11 +43,15 @@ Open the address that Vite prints, usually http://localhost:5173. Progress is sa
 
 ## What is in the game
 
-- 20x20 map with 16 land zones, forest, water and rock
-- 34 buildings with three levels each, construction time, upgrades, shutdown and demolition
+- Five maps (valley, delta, island, desert and snow), each 20x20 tiles with 16 land zones and its own strengths
+- 35 buildings with three levels each and 6 landmarks that are built in phases
+- Bridges, construction time, upgrades, shutdown and demolition
 - An economy with taxes, customers, goods and food prices, upkeep, loans and debt recovery
-- 4 city stages, 16 technologies, 26 missions, 12 achievements and 8 events with decisions
-- Day and night, traffic, pedestrians, farm workers, boats, smoke and generated music
+- 4 city stages, 16 technologies, 30 missions, 18 achievements and 8 events with decisions
+- 16 building combos, requests from citizens, weather and seasons
+- A daily challenge from 16 sets of rules and 7 bonuses. The last seven days stay open, so missing a day costs nothing
+- A legacy of 7 permanent bonuses for new cities
+- Day and night, traffic, pedestrians, farm workers, boats, smoke, fireworks and generated music
 - A guided start, automatic saving and layouts for every screen from narrow phones to ultrawide
 
 ## Commands
@@ -68,8 +73,9 @@ Open the address that Vite prints, usually http://localhost:5173. Progress is sa
 
 ```
 src/
-  data/       Buildings, stages, research, missions, events and the map. Pure data
+  data/       Buildings, stages, research, missions, events, maps and challenges. Pure data
   sim/        The city simulation. No graphics, no browser, fixed time steps
+  meta/       Daily calendar, medals and legacy: everything that outlives a city
   render/     Phaser scene: camera, depth order, traffic, light, pointer input
   ui/         Interface in plain HTML and CSS
   audio/      Music and sound effects, generated with Web Audio

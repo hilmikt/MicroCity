@@ -22,6 +22,7 @@ All of this sits behind `PlatformAdapter`. Outside YouTube, the development buil
 
 - The save is JSON with a version number. A large city takes about 25 KB. The platform limit is 3 MiB and YouTube recommends less than 500 KiB.
 - Every field is checked when loading. Unknown buildings or impossible values make the save invalid instead of breaking the game.
+- The save also holds the current challenge and the player's medals. If one of them is damaged, the city is still loaded, and the medals survive a damaged city.
 - Old versions are upgraded step by step through `MIGRATIONS` in `saveCodec.ts`.
 - Writes are grouped, never overlap and are retried after an error. The game saves after every important action, every 30 seconds, when the menu opens and when YouTube pauses it.
 - If loading fails, the player can try again. Nothing is written until the old save was loaded or the player starts a new city, so an outage cannot erase progress.

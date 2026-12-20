@@ -165,6 +165,8 @@ export class Game {
   // ---- Menu and cities ------------------------------------------------------
 
   showMenu(): void {
+    // At startup nothing has changed yet, and YouTube expects no save before the game is ready.
+    if (!this.inMenu) void this.saves.flush();
     this.inMenu = true;
     this.city = this.main;
     this.clock.hold('menu');
@@ -173,7 +175,6 @@ export class Game {
     this.scene.setCity(this.demo, true);
     this.scene.rig.frameStart();
     this.view.cityChanged();
-    void this.saves.flush();
   }
   newCity(name: string, map: MapId = DEFAULT_MAP): void {
     this.saves.allowOverwrite();
