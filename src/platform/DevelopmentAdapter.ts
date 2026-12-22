@@ -27,10 +27,20 @@ class LocalHost {
 const KEY = 'microcity.dev.save';
 
 /**
- * Development only. Compiled into standalone builds and left out of the
- * Playables bundle, where the SDK's cloud save is the only permitted storage.
+ * Browser storage for standalone builds (development, GitHub Pages, itch.io).
+ * Left out of the Playables bundle, where the SDK's cloud save is the only permitted storage.
  */
 export class DevelopmentSaveAdapter extends LocalHost implements PlatformAdapter {
+  /** False where the browser blocks storage, as some do for games in a frame on another site. */
+  static available(): boolean {
+    try {
+      localStorage.setItem(`${KEY}.probe`, '1');
+      localStorage.removeItem(`${KEY}.probe`);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   readonly name = 'development';
   readonly persistent = true;
   async load(): Promise<string | null> { return localStorage.getItem(KEY); }

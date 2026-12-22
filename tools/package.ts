@@ -1,9 +1,15 @@
-/** Packs dist/ into the ZIP that the Playables developer portal accepts. No dependencies. */
+/**
+ * Packs a build into a ZIP. No dependencies.
+ * `node tools/package.ts`: dist/ for the Playables developer portal.
+ * `node tools/package.ts itch`: dist-standalone/ for itch.io and other web game sites.
+ */
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
 
 const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
+const itch = process.argv[2] === 'itch';
+const SOURCE = itch ? 'dist-standalone' : 'dist';
 const walk = (dir: string): string[] => readdirSync(dir).sort().flatMap((n) => { const p = join(dir, n); return statSync(p).isDirectory() ? walk(p) : [p]; });
 
 // A fixed timestamp makes the archive identical for identical content.
@@ -12,8 +18,8 @@ const DATE = ((2026 - 1980) << 9) | (1 << 5) | 1;
 const parts: Buffer[] = [];
 const directory: Buffer[] = [];
 let offset = 0;
-for (const path of walk('dist')) {
-  const name = Buffer.from(relative('dist', path).replaceAll('\\', '/'));
+for (const path of walk(SOURCE)) {
+  const name = Buffer.from(relative(SOURCE, path).replaceAll('\\', '/'));
   const raw = readFileSync(path);
   const deflated = deflateRawSync(raw, { level: 9 });
   const stored = deflated.length >= raw.length;
@@ -43,6 +49,6 @@ end.writeUInt16LE(parts.length, 10);
 end.writeUInt32LE(index.length, 12);
 end.writeUInt32LE(offset, 16);
 mkdirSync('release', { recursive: true });
-const out = `release/microcity-${version}.zip`;
+const out = `release/microcity-${itch ? 'web-' : ''}${version}.zip`;
 writeFileSync(out, Buffer.concat([...parts, index, end]));
 console.log(`${out}: ${parts.length} files, ${((offset + index.length + 22) / 1024).toFixed(0)} KiB`);

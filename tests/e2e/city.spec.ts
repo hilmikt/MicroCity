@@ -238,3 +238,11 @@ test('the map keeps filling the screen after a resize and after the slow-device 
   expect(await page.evaluate(() => window.microcity.game.scene.rig.density)).toBe(1);
   await expect.poll(picture).toEqual(fits);
 });
+
+test('the game still runs where the browser blocks storage, and says progress is not kept', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'localStorage', { get: () => { throw new DOMException('Access is denied', 'SecurityError'); } }));
+  await startCity(page, 'Nowhere');
+  await page.evaluate(() => window.microcity.ui.dialogs.pause());
+  await expect(page.locator('[data-dialog=pause]')).toContainText('only while this page is open');
+  await expect(page.locator('[data-dialog=load]')).toHaveCount(0);
+});

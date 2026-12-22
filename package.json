@@ -15,6 +15,7 @@
     "build:standalone": "npm run typecheck && vite build --mode standalone",
     "check:bundle": "node tools/check-bundle.ts",
     "package": "npm run build && npm run check:bundle && node tools/package.ts",
+    "package:web": "npm run build:standalone && node tools/package.ts itch",
     "preview": "vite preview --mode standalone --outDir dist-standalone",
     "test": "vitest run",
     "test:watch": "vitest",

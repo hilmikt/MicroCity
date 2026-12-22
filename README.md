@@ -64,7 +64,8 @@ Open the address that Vite prints, usually http://localhost:5173. Progress is sa
 | `npm run build` | Playables bundle in `dist/` |
 | `npm run build:standalone` | Version for any web server in `dist-standalone/` |
 | `npm run check:bundle` | Checks `dist/` against the Playables bundle rules |
-| `npm run package` | Builds, checks and writes the upload ZIP to `release/` |
+| `npm run package` | Builds, checks and writes the YouTube Playables ZIP to `release/` |
+| `npm run package:web` | Writes the ZIP for itch.io and other web game sites to `release/` |
 | `npm run verify` | Everything above that can fail, in one go |
 | `npm run art` | Draws all graphics again (about 90 seconds) |
 | `npm run balance` | Automatic players run whole games and print the results |
@@ -99,6 +100,7 @@ To add a building, add an entry to `src/data/buildings.ts`, draw it in `tools/ar
 - [Playables integration, certification checklist and publishing](docs/PLAYABLES.md)
 - [Advertising rules and the prepared rewarded-ad code](docs/ADVERTISING.md)
 - [Test report](docs/QA.md)
+- [itch.io page kit: cover, logo, screenshots and page text](marketing/itch/README.md)
 
 ## Third-party software
 
